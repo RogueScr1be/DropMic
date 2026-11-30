@@ -1623,6 +1623,7 @@ export default function AudioProofScreen() {
         header={displayedPhase === 'completion' ? null : (
           <AppHeader
             onBack={displayedPhase === 'duration_selection' ? () => setPhase('topic_reveal') : undefined}
+            reducedMotion={reducedMotion}
             onSettings={() => {
               if (quickReadOwnsSettings) {
                 return;
