@@ -3,6 +3,7 @@ import { describe, expect, it } from '@jest/globals';
 
 const appSource = readFileSync('src/app/index.tsx', 'utf8');
 const quickReadSource = readFileSync('src/features/quick-read/QuickReadFlow.tsx', 'utf8');
+const takeTwoSource = readFileSync('src/features/quick-read/TakeTwoExpandable.tsx', 'utf8');
 
 describe('QA8A Quick Read presentation contract', () => {
   it('uses one completion activation and preserves consent for other entries', () => {
@@ -21,7 +22,7 @@ describe('QA8A Quick Read presentation contract', () => {
     expect(appSource).toContain('settingsHidden={settingsHidden}');
     expect(quickReadSource).toContain('Concision');
     expect(quickReadSource).toContain('currentResult.concision');
-    expect(quickReadSource).toContain('scores.concision');
+    expect(takeTwoSource).toContain('scores[key]');
   });
 
   it('uses the streamlined customer-facing states', () => {
