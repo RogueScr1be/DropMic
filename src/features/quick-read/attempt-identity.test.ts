@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import {
+  bindServerAttemptForSelectedTake,
   consumeTakeIdentity,
   createConsumedTakeIdentity,
   createPendingTakeIdentity,
@@ -15,6 +16,25 @@ import {
 
 jest.mock('./quick-read-service', () => ({
   startQuickRead: jest.fn(),
+}));
+jest.mock('@/features/billing/plus-display', () => ({
+  // Mocking the whole module (needed for subscribeToPlusDisplaySession below)
+  // also replaces this export, which this file never mocked before — give it
+  // the real function's own safe default so `.then()` on its result still
+  // works, matching getPlusDisplayEligibility's actual unconfigured branch.
+  getPlusDisplayEligibility: jest.fn(async () => false),
+  subscribeToPlusDisplaySession: jest.fn((callback: (userId: string | null) => void) => {
+    callback(null);
+    return jest.fn();
+  }),
+}));
+
+// QuickReadFlow now transitively imports SolariTransitionOverlay's own
+// completion-clack sound, which reaches for expo-audio's native module.
+jest.mock('expo-audio', () => ({
+  setAudioModeAsync: jest.fn(() => Promise.resolve()),
+  setIsAudioActiveAsync: jest.fn(() => Promise.resolve()),
+  useAudioPlayer: jest.fn(() => ({ pause: jest.fn(), play: jest.fn(), seekTo: jest.fn(() => Promise.resolve()) })),
 }));
 
 import { QuickReadFlow } from './QuickReadFlow';
@@ -115,6 +135,14 @@ describe('Quick Read attempt identity isolation', () => {
     expect(getServerAttemptIdForTake(binding, 'take-a')).toBe('server-a');
     expect(getServerAttemptIdForTake(binding, 'take-b')).toBeNull();
     expect(getServerAttemptIdForTake(null, 'take-a')).toBeNull();
+  });
+
+  it('rejects a late server attempt from another selected take or owner', () => {
+    const request = { requestOwnerId: 'owner-a', currentOwnerId: 'owner-a', requestTakeId: 'take-a', selectedTakeId: 'take-a', serverAttemptId: 'server-a' };
+    expect(bindServerAttemptForSelectedTake(request)).toEqual({ clientAttemptId: 'take-a', serverAttemptId: 'server-a' });
+    expect(bindServerAttemptForSelectedTake({ ...request, selectedTakeId: 'take-b' })).toBeNull();
+    expect(bindServerAttemptForSelectedTake({ ...request, currentOwnerId: 'owner-b' })).toBeNull();
+    expect(bindServerAttemptForSelectedTake({ ...request, currentOwnerId: null })).toBeNull();
   });
 
   it('keeps an unused identity pending and consumes it exactly once', () => {
@@ -231,7 +259,10 @@ describe('Quick Read attempt identity isolation', () => {
   it('clears the previous result when new audio becomes current', async () => {
     const renderer = renderFlow();
     await press(renderer, 'Upload & get my Quick Read');
-    expect(renderer.root.findAllByProps({ accessibilityLabel: 'Quick Read scores' }).length).toBeGreaterThan(0);
+    // The score card renders collapsed by default now; ScoreReveal itself
+    // (and its 'Quick Read scores' accessibility label) only mounts once
+    // tapped open, so the collapsed card is what confirms the result showed.
+    expect(renderer.root.findAllByProps({ testID: 'score-card-collapsed' }).length).toBeGreaterThan(0);
 
     await act(async () => {
       renderer.update(React.createElement(QuickReadFlow, props({ attemptId: 'server-b', audioUri: 'blob:b', idempotencyKey: 'key-b', takeId: 'take-b' })));

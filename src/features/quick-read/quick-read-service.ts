@@ -5,6 +5,15 @@ import { FunctionsHttpError } from '@supabase/supabase-js';
 import { DROPMIC_RESULT_CONTRACT_VERSION, parseQuickReadResult, type QuickReadResult } from '../../../supabase/functions/_shared/quick-read-contract';
 import { isSupabaseConfigured, supabase } from '@/features/auth/auth-client';
 
+/**
+ * Stages the client can honestly observe about its own in-flight request —
+ * never a server-reported processing stage, percentage, or timer. See
+ * notes/dropmic-quick-read-waiting-contract.md and
+ * docs/quick-read-stage-ui-handoff.md for the full observation contract
+ * this follows.
+ */
+export type QuickReadProcessingStage = 'preparing' | 'uploading' | 'waiting' | 'comparing';
+
 type AnalysisRun = {
   id: string;
   audio_object_path: string;
@@ -118,7 +127,17 @@ export async function startQuickRead(input: {
   audioExtension: 'm4a' | 'mp4' | 'webm' | 'wav' | 'ogg';
   idempotencyKey: string;
   retryFailed?: boolean;
+  /** Called at each real await boundary below. Never a stand-in for server progress. */
+  onStage?: (stage: QuickReadProcessingStage) => void;
 }): Promise<{ runId: string; result: QuickReadResult }> {
+  const emitStage = (stage: QuickReadProcessingStage) => {
+    try {
+      input.onStage?.(stage);
+    } catch {
+      // Presentation callbacks must not change the request or its recovery outcome.
+    }
+  };
+  emitStage('preparing');
   const client = requireClient();
   const sessionResult = await client.auth.getSession();
   if (sessionResult.error || !sessionResult.data.session || sessionResult.data.session.user.is_anonymous) {
@@ -137,6 +156,7 @@ export async function startQuickRead(input: {
 
   const run = request.data as AnalysisRun;
   if (run.status === 'requested' && !input.retryFailed) {
+    emitStage('uploading');
     const audio = await localAudioBlob(input.audioUri);
     const upload = await client.storage.from('quick-read-audio').upload(run.audio_object_path, audio, {
       contentType: audio.type || 'audio/' + input.audioExtension,
@@ -147,6 +167,7 @@ export async function startQuickRead(input: {
     }
   }
 
+  emitStage('waiting');
   const invocation = await client.functions.invoke('quick-read', {
     body: {
       runId: run.id,

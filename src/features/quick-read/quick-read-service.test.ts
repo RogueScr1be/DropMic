@@ -372,4 +372,140 @@ describe('Quick Read service', () => {
     });
     expect(context.json).toHaveBeenCalledTimes(1);
   });
+
+  describe('onStage', () => {
+    it('reports preparing then uploading then waiting, in order, for a fresh upload', async () => {
+      mockedSupabase.auth.getSession.mockResolvedValue({
+        data: { session: { user: { is_anonymous: false } } },
+        error: null,
+      });
+      mockedSupabase.rpc.mockResolvedValue({
+        data: { id: 'run-1', audio_object_path: 'quick-read/user/attempt/source.wav', status: 'requested' },
+        error: null,
+      });
+      const upload = jest.fn() as any;
+      upload.mockResolvedValue({ data: { path: 'source.wav' }, error: null });
+      mockedSupabase.storage.from.mockReturnValue({ upload });
+      mockedSupabase.functions.invoke.mockResolvedValue({
+        data: {
+          status: 'completed',
+          result: {
+            clarity: 0.8, structure: 0.7, specificity: 0.6, concision: 0.9,
+            strength: 'Clear opening.', improvement: 'Add one example.', nextDrill: 'Answer with one example.',
+          },
+        },
+        error: null,
+      });
+      const stages: string[] = [];
+
+      await startQuickRead({
+        attemptId: 'attempt-1',
+        audioUri: 'blob:local',
+        audioExtension: 'wav',
+        idempotencyKey: 'key-1',
+        onStage: (stage) => stages.push(stage),
+      });
+
+      expect(stages).toEqual(['preparing', 'uploading', 'waiting']);
+    });
+
+    it('never reports uploading for an idempotent completed run or a failed-run retry', async () => {
+      mockedSupabase.auth.getSession.mockResolvedValue({
+        data: { session: { user: { is_anonymous: false } } },
+        error: null,
+      });
+      mockedSupabase.rpc.mockResolvedValue({
+        data: { id: 'run-1', audio_object_path: 'quick-read/user/attempt/source.wav', status: 'completed' },
+        error: null,
+      });
+      mockedSupabase.functions.invoke.mockResolvedValue({
+        data: {
+          status: 'completed',
+          result: {
+            clarity: 0.8, structure: 0.7, specificity: 0.6, concision: 0.9,
+            strength: 'Clear opening.', improvement: 'Add one example.', nextDrill: 'Answer with one example.',
+          },
+        },
+        error: null,
+      });
+      const stages: string[] = [];
+
+      await startQuickRead({
+        attemptId: 'attempt-1',
+        audioUri: 'blob:local',
+        audioExtension: 'wav',
+        idempotencyKey: 'key-1',
+        onStage: (stage) => stages.push(stage),
+      });
+
+      expect(stages).toEqual(['preparing', 'waiting']);
+      expect(mockedSupabase.storage.from).not.toHaveBeenCalled();
+    });
+
+    it('never lets a throwing callback change the request outcome or skip a later stage', async () => {
+      mockedSupabase.auth.getSession.mockResolvedValue({
+        data: { session: { user: { is_anonymous: false } } },
+        error: null,
+      });
+      mockedSupabase.rpc.mockResolvedValue({
+        data: { id: 'run-1', audio_object_path: 'quick-read/user/attempt/source.wav', status: 'requested' },
+        error: null,
+      });
+      const upload = jest.fn() as any;
+      upload.mockResolvedValue({ data: { path: 'source.wav' }, error: null });
+      mockedSupabase.storage.from.mockReturnValue({ upload });
+      mockedSupabase.functions.invoke.mockResolvedValue({
+        data: {
+          status: 'completed',
+          result: {
+            clarity: 0.8, structure: 0.7, specificity: 0.6, concision: 0.9,
+            strength: 'Clear opening.', improvement: 'Add one example.', nextDrill: 'Answer with one example.',
+          },
+        },
+        error: null,
+      });
+      const stages: string[] = [];
+
+      await expect(startQuickRead({
+        attemptId: 'attempt-1',
+        audioUri: 'blob:local',
+        audioExtension: 'wav',
+        idempotencyKey: 'key-1',
+        onStage: (stage) => {
+          stages.push(stage);
+          throw new Error('presentation callback failed');
+        },
+      })).resolves.toMatchObject({ runId: 'run-1' });
+
+      expect(stages).toEqual(['preparing', 'uploading', 'waiting']);
+    });
+
+    it('is optional: a caller that omits it is never required to observe a stage', async () => {
+      mockedSupabase.auth.getSession.mockResolvedValue({
+        data: { session: { user: { is_anonymous: false } } },
+        error: null,
+      });
+      mockedSupabase.rpc.mockResolvedValue({
+        data: { id: 'run-1', audio_object_path: 'quick-read/user/attempt/source.wav', status: 'completed' },
+        error: null,
+      });
+      mockedSupabase.functions.invoke.mockResolvedValue({
+        data: {
+          status: 'completed',
+          result: {
+            clarity: 0.8, structure: 0.7, specificity: 0.6, concision: 0.9,
+            strength: 'Clear opening.', improvement: 'Add one example.', nextDrill: 'Answer with one example.',
+          },
+        },
+        error: null,
+      });
+
+      await expect(startQuickRead({
+        attemptId: 'attempt-1',
+        audioUri: 'blob:local',
+        audioExtension: 'wav',
+        idempotencyKey: 'key-1',
+      })).resolves.toMatchObject({ runId: 'run-1' });
+    });
+  });
 });

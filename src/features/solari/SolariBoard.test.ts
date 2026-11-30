@@ -1,20 +1,29 @@
 import React from 'react';
-import { describe, expect, it, jest } from '@jest/globals';
-import { Text } from 'react-native';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { Animated, AppState, StyleSheet, Text } from 'react-native';
 import { act, create } from 'react-test-renderer';
 
 import { createCompletionGate, shouldAnimateSolari } from '@/features/first-use/first-use-flow';
+import { colors } from '@/ui/theme';
 import { TOPIC_CATALOG } from '@/features/topics/topic-catalog';
 import {
   buildSolariGrid,
   SOLARI_COLUMN_COUNT,
   SOLARI_MAX_TILE_COUNT,
   SOLARI_MIN_TILE_COUNT,
+  SOLARI_CHARACTER_ORDER,
+  SOLARI_FLIP_DURATION_MS,
   SOLARI_ROW_COUNT,
   SolariBoard,
+  hasRevealedSolari,
+  resetRevealedSolariForTests,
+  solariFlipSequence,
+  solariRevealDuration,
+  solariRevealSteps,
+  solariTileSteps,
 } from './SolariBoard';
 
-jest.mock('./solari-sound', () => ({ useClackSound: () => () => undefined }));
+jest.mock('./solari-sound', () => ({ useClackSound: () => () => undefined, tapSolariHaptic: () => undefined }));
 
 function renderBoard(prompt: string, revealKey = 0) {
   let tree: ReturnType<typeof create>;
@@ -147,5 +156,144 @@ describe('Solari board contracts', () => {
     );
     expect(tileIds.size).toBeGreaterThanOrEqual(SOLARI_MIN_TILE_COUNT);
     expect(tileIds.size).toBeLessThanOrEqual(SOLARI_MAX_TILE_COUNT);
+  });
+});
+
+describe('Solari arrival motion', () => {
+  beforeEach(() => resetRevealedSolariForTests());
+  afterEach(() => { jest.useRealTimers(); });
+
+  function renderAnimated(prompt: string) {
+    let tree: ReturnType<typeof create>;
+    act(() => {
+      tree = create(React.createElement(SolariBoard, {
+        density: 'phone',
+        onComplete: () => undefined,
+        prompt,
+        reducedMotion: false,
+        revealKey: 0,
+      }));
+    });
+    return tree!;
+  }
+
+  it('counts each tile forward through the drum to its own character, starting blank', () => {
+    expect(solariFlipSequence('D', 4)).toEqual(['', 'A', 'B', 'C', 'D']);
+    expect(solariFlipSequence('B', 4)).toEqual(['', SOLARI_CHARACTER_ORDER.at(-2), SOLARI_CHARACTER_ORDER.at(-1), 'A', 'B']);
+    expect(solariFlipSequence('', 0)).toEqual(['']);
+    expect(solariTileSteps(' ', 0, 0, 0)).toBe(0);
+    expect(solariTileSteps('A', 0, 5, 0)).toBeGreaterThan(solariTileSteps('A', 0, 0, 0));
+  });
+
+  it('lands the whole board in under two seconds, top rows first', () => {
+    TOPIC_CATALOG.forEach((topic) => {
+      expect(solariRevealDuration(buildSolariGrid(topic.prompt))).toBeLessThanOrEqual(2000);
+    });
+    const rows = buildSolariGrid('A b c d e f g h i j k l m n o');
+    expect(solariRevealSteps(rows)).toBeGreaterThan(solariRevealSteps(rows.slice(0, 1)));
+  });
+
+  it('drives every flap from one native-driver clock and stops on unmount', () => {
+    jest.useFakeTimers();
+    const animation = { start: jest.fn(), stop: jest.fn() } as unknown as ReturnType<typeof Animated.timing>;
+    const timing = jest.spyOn(Animated, 'timing').mockReturnValue(animation);
+    const tree = renderAnimated('Short prompt?');
+    act(() => { jest.advanceTimersByTime(SOLARI_FLIP_DURATION_MS * 3); });
+    expect(timing.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(timing.mock.calls.every(([, config]) => config.useNativeDriver === true && config.duration === SOLARI_FLIP_DURATION_MS)).toBe(true);
+    act(() => tree.unmount());
+    expect(animation.stop).toHaveBeenCalled();
+    timing.mockRestore();
+    jest.useRealTimers();
+  });
+
+  it('shows the final prompt once the clock finishes and keeps the prompt label throughout', () => {
+    jest.useFakeTimers();
+    const prompt = 'Should health care be a human right?';
+    const completed = jest.fn();
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(React.createElement(SolariBoard, { density: 'phone', onComplete: completed, prompt, reducedMotion: false, revealKey: 0 }));
+    });
+    expect(tree.root.findByProps({ accessibilityLabel: `Speaking prompt: ${prompt}` })).toBeTruthy();
+    act(() => { jest.advanceTimersByTime(solariRevealDuration(buildSolariGrid(prompt)) + SOLARI_FLIP_DURATION_MS); });
+    expect(completed).toHaveBeenCalledTimes(1);
+    const seen = new Set<string>();
+    const rendered = tree.root.findAll((node) => node.props.testID?.startsWith?.('solari-tile-'))
+      .filter((tile) => !seen.has(tile.props.testID) && Boolean(seen.add(tile.props.testID)))
+      .map((tile) => tile.findAllByType(Text).map((text) => text.props.children).join(''))
+      .join('');
+    expect(rendered.replace(/\s/g, '')).toBe(prompt.toUpperCase().replace(/\s/g, ''));
+    act(() => tree.unmount());
+    jest.useRealTimers();
+  });
+
+  it('stretches each character across its tile so a lone "I" cannot shrink to nothing', () => {
+    const tree = renderAnimated('Is it fine?');
+    const tile = tree.root.findAll((node) => node.props.testID === 'solari-tile-0')[0];
+    const style = StyleSheet.flatten(tile.findAllByType(Text)[0].props.style);
+    expect(style).toEqual(expect.objectContaining({ alignSelf: 'stretch', textAlign: 'center' }));
+    act(() => tree.unmount());
+  });
+
+  it('lands a newly revealed prompt on a native-driver clock, then shows the same revealId settled immediately', () => {
+    jest.useFakeTimers();
+    const prompt = 'Returning prompt?';
+    const firstComplete = jest.fn();
+    expect(hasRevealedSolari(`0:${prompt}`)).toBe(false);
+    let first!: ReturnType<typeof create>;
+    act(() => {
+      first = create(React.createElement(SolariBoard, { density: 'phone', onComplete: firstComplete, prompt, reducedMotion: false, revealKey: 0 }));
+    });
+    act(() => { jest.advanceTimersByTime(solariRevealDuration(buildSolariGrid(prompt)) + SOLARI_FLIP_DURATION_MS); });
+    expect(firstComplete).toHaveBeenCalledTimes(1);
+    expect(hasRevealedSolari(`0:${prompt}`)).toBe(true);
+    act(() => first.unmount());
+
+    // Returning to the same prompt (e.g. the back button from duration selection) must not re-run the drum,
+    // and must call onComplete without waiting for any clock, so "Let's Go!" is never delayed.
+    const animation = { start: jest.fn(), stop: jest.fn() } as unknown as ReturnType<typeof Animated.timing>;
+    const timing = jest.spyOn(Animated, 'timing').mockReturnValue(animation);
+    const secondComplete = jest.fn();
+    let second!: ReturnType<typeof create>;
+    act(() => {
+      second = create(React.createElement(SolariBoard, { density: 'phone', onComplete: secondComplete, prompt, reducedMotion: false, revealKey: 0 }));
+    });
+    act(() => { jest.runOnlyPendingTimers(); });
+    expect(timing).not.toHaveBeenCalled();
+    expect(secondComplete).toHaveBeenCalledTimes(1);
+    const rendered = second.root.findAll((node) => node.props.testID === 'solari-tile-0')[0].findAllByType(Text)[0].props.children;
+    expect(rendered).toBe(prompt.toUpperCase()[0]);
+    act(() => second.unmount());
+    timing.mockRestore();
+  });
+
+  it('renders DropMic\'s dark-neutral tile with warm cream letters', () => {
+    const tree = renderAnimated('Is it fine?');
+    const tile = tree.root.findAll((node) => node.props.testID === 'solari-tile-0' && Boolean(node.props.style)).at(-1)!;
+    const cellStyle = StyleSheet.flatten(tile.props.style);
+    const textStyle = StyleSheet.flatten(tile.findAllByType(Text)[0].props.style);
+    expect(cellStyle.backgroundColor).toBe(colors.board);
+    expect(textStyle.color).toBe(colors.boardCell);
+    act(() => tree.unmount());
+  });
+
+  it('settles immediately when the app leaves the foreground', () => {
+    const animation = { start: jest.fn(), stop: jest.fn() } as unknown as ReturnType<typeof Animated.timing>;
+    jest.spyOn(Animated, 'timing').mockReturnValue(animation);
+    let listener: ((state: string) => void) | undefined;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, callback) => {
+      listener = callback as (state: string) => void;
+      return { remove: jest.fn() } as unknown as ReturnType<typeof AppState.addEventListener>;
+    });
+    const completed = jest.fn();
+    let tree: ReturnType<typeof create>;
+    act(() => {
+      tree = create(React.createElement(SolariBoard, { density: 'phone', onComplete: completed, prompt: 'Go now', reducedMotion: false, revealKey: 0 }));
+    });
+    act(() => listener?.('background'));
+    expect(completed).toHaveBeenCalledTimes(1);
+    act(() => tree!.unmount());
+    jest.restoreAllMocks();
   });
 });

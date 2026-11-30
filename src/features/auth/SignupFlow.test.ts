@@ -16,7 +16,7 @@ jest.mock('./auth-service', () => ({
   beginEmailSignIn: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
   claimUnclaimedAttempt: jest.fn<() => Promise<string>>().mockResolvedValue('attempt-1'),
   deleteAccount: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
-  getSession: jest.fn<() => Promise<null>>().mockResolvedValue(null),
+  getSession: jest.fn<() => Promise<{ user: { id: string; is_anonymous: boolean } } | null>>().mockResolvedValue(null),
   isDevTestLoginEnabled: jest.fn(() => false),
   signInWithDevTestAccount: jest.fn<() => Promise<{ user: { is_anonymous: false } }>>().mockResolvedValue({ user: { is_anonymous: false } }),
   signOut: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
@@ -28,6 +28,8 @@ jest.mock('./auth-service', () => ({
 import { SignupFlow } from './SignupFlow';
 
 const authServiceMocks = jest.requireMock('./auth-service') as {
+  claimUnclaimedAttempt: { mockImplementationOnce: (implementation: () => Promise<string>) => void; mock: { calls: unknown[][] } };
+  getSession: { mockResolvedValue: (value: unknown) => void };
   isDevTestLoginEnabled: { mockReturnValue: (value: boolean) => void };
   signInWithDevTestAccount: {
     mockResolvedValue: (value: unknown) => void;
@@ -91,6 +93,7 @@ async function renderOtpFlow({ devLoginEnabled = false, onDeveloperLogin = jest.
 
 describe('SignupFlow QA7 copy and transitions', () => {
   beforeEach(() => {
+    authServiceMocks.getSession.mockResolvedValue(null);
     act(() => {
       useAuthFlowStore.getState().reset();
     });
@@ -188,6 +191,31 @@ describe('SignupFlow QA7 copy and transitions', () => {
     act(() => tree.root.findByProps({ accessibilityLabel: 'Use Dev Test Account' }).props.onPress());
     expect(tree.root.findByProps({ accessibilityLabel: 'Development test account email' }).props.value).toBe('');
     expect(tree.root.findByProps({ accessibilityLabel: 'Development test account password' }).props.value).toBe('');
+    act(() => tree.unmount());
+  });
+
+  it('reports the requesting take and owner after a late signup claim, without claiming the next take', async () => {
+    authServiceMocks.getSession.mockResolvedValue({ user: { id: 'owner-one', is_anonymous: false } });
+    let finishClaim!: (id: string) => void;
+    authServiceMocks.claimUnclaimedAttempt.mockImplementationOnce(() => new Promise<string>((resolve) => { finishClaim = resolve; }));
+    const onAttemptClaimed = jest.fn();
+    const renderProps = (activeAttempt: UnclaimedAttempt) => React.createElement(SignupFlow, {
+      attempt: activeAttempt,
+      onAttemptClaimed,
+      onClose: jest.fn(),
+      onSignedOut: jest.fn(),
+      visible: true,
+    });
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(renderProps(attempt)); });
+    await act(async () => { useAuthFlowStore.getState().setStep('complete'); });
+    expect(authServiceMocks.claimUnclaimedAttempt.mock.calls.at(-1)?.[0]).toMatchObject({ clientAttemptId: 'attempt-1' });
+    await act(async () => { tree.update(renderProps({ ...attempt, clientAttemptId: 'attempt-2' })); });
+    await act(async () => { finishClaim('server-attempt-1'); });
+    expect(onAttemptClaimed).toHaveBeenCalledWith({
+      serverAttemptId: 'server-attempt-1', clientAttemptId: 'attempt-1', ownerId: 'owner-one',
+    });
+    expect(authServiceMocks.claimUnclaimedAttempt.mock.calls).toHaveLength(1);
     act(() => tree.unmount());
   });
 });

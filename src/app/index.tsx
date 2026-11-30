@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 
 import { SignupFlow } from '@/features/auth/SignupFlow';
 import { useAuthFlowStore } from '@/features/auth/auth-flow-store';
@@ -9,6 +9,7 @@ import { claimChallengeAttempt, claimUnclaimedAttempt, getOwnedAttemptId, getSes
 import { isSupabaseConfigured, supabase } from '@/features/auth/auth-client';
 import { useCompletionBell } from '@/features/completion/completion-sound';
 import { CompletionMark } from '@/features/completion/CompletionMark';
+import { CompletionBloomTransition } from '@/features/transitions/CompletionBloomTransition';
 import {
   prepareAnonymousMicFlowSession,
   createMicFlowSnapshotCoordinator,
@@ -54,6 +55,7 @@ import { getOwnedSkillPackIds } from '@/features/billing/skill-pack-service';
 import { SKILL_PACKS, type SkillPackId, type SkillPackPracticeContent } from '@/features/topics/skill-packs';
 import { AgeGate } from '@/features/first-use/AgeGate';
 import {
+  dockModeForPhase,
   firstScreenAfterSplash,
   PREPARATION_COUNTDOWN_MS,
   SPLASH_DURATION_MS,
@@ -64,12 +66,17 @@ import {
   recordingStartDecision,
   type FirstUsePhase,
 } from '@/features/first-use/first-use-flow';
-import { hasAcceptedAgeGate, saveAgeGateAcceptance } from '@/features/first-use/first-run-storage';
+import { hasAcceptedAgeGate, hasSeenWelcome, saveAgeGateAcceptance, saveWelcomeSeen } from '@/features/first-use/first-run-storage';
 import { SplashReveal } from '@/features/first-use/SplashReveal';
 import { useReducedMotion } from '@/features/first-use/use-reduced-motion';
+import { WelcomeScreen } from '@/features/first-use/WelcomeScreen';
+import { useSolariTransition } from '@/features/transitions/SolariTransitionOverlay';
+import { screenSnapshotRootRef } from '@/features/transitions/screen-snapshot-root';
 import { QuickReadFlow } from '@/features/quick-read/QuickReadFlow';
+import { QuickReadPreviewHarness } from '@/features/quick-read/QuickReadPreviewHarness';
 import { SettingsSheet } from '@/features/settings/SettingsSheet';
 import {
+  bindServerAttemptForSelectedTake,
   consumeTakeIdentity,
   createConsumedTakeIdentity,
   createPendingTakeIdentity,
@@ -83,18 +90,24 @@ import {
 import { createTakeTwoTake } from '@/features/quick-read/take-two-journey';
 import { useLocalAudioRecorder } from '@/features/recording/use-local-audio-recorder';
 import { HoldToCancel } from '@/features/recording/HoldToCancel';
+import { RecordingIndicator } from '@/features/recording/RecordingIndicator';
+import { DOCK_FOOTPRINT_HEIGHT, MorphingDropDock } from '@/features/recording/MorphingDropDock';
 import {
   clearLocalCompletedTake,
   LOCAL_COMPLETED_TAKE_VERSION,
   type LocalCompletedTake,
 } from '@/features/recording/local-completed-take';
+import { useOwnerSavedTakes } from '@/features/recording/owner-saved-takes';
+import { TakeSelector, type TakeSelectorModel } from '@/features/quick-read/TakeSelector';
 import {
   deleteSavedDrop,
   getSavedDrops,
+  linkTakeTwoSavedDrop,
   saveAndVerifySavedDrop,
   SavedDropLimitError,
   type SavedDrop,
 } from '@/features/recording/saved-drops';
+import { canShowRetainedTakeCard, createRetainedTakeHydrator } from '@/features/recording/retained-take-hydration';
 import {
   deriveActiveElapsedMs,
   isInterruptibleState,
@@ -110,19 +123,39 @@ import { AppHeader } from '@/ui/AppHeader';
 import { AppShell } from '@/ui/AppShell';
 import { DurationPicker } from '@/ui/DurationPicker';
 import { PromptCard } from '@/ui/PromptCard';
+import { StudioDigitTimer } from '@/ui/StudioDigitTimer';
 import { colors, radii, spacing, typography } from '@/ui/theme';
-import { ShareCard } from '@/features/share/ShareCard';
 import { shareDropCard } from '@/features/share/share-service';
 
 type ExperiencePhase = FirstUsePhase | 'interrupted' | 'error';
 
 const COMPLETION_HEADLINES = ['Great Job!'] as const;
 
+/**
+ * Dev-only escape hatch for `QuickReadPreviewHarness` — `scripts/ui-preview`'s
+ * replacement, same convention ("not a route": same `/` path, a query param
+ * flips what renders). Checked before any of `DropMicMainScreen`'s own ~100
+ * hooks run, so the two branches never interleave their hook calls across a
+ * single component instance.
+ */
 export default function AudioProofScreen() {
-  const audio = useLocalAudioRecorder();
+  const { preview } = useLocalSearchParams<{ preview?: string }>();
+  if (__DEV__ && preview === 'quickread') {
+    return <QuickReadPreviewHarness />;
+  }
+  return <DropMicMainScreen />;
+}
+
+function DropMicMainScreen() {
+  const audio = useLocalAudioRecorder(useIsFocused());
   const { auth, challenge, challengeConfirmed } = useLocalSearchParams<{ auth?: string; challenge?: string; challengeConfirmed?: string }>();
   const router = useRouter();
   const reducedMotion = useReducedMotion();
+  // Approved for capture: this component's own four screen branches (splash,
+  // challenge-prep, welcome, the main app shell) are all plain app-chrome/
+  // navigation screens in the app's main view tree — see SolariTransitionOverlay's
+  // own doc comment for the full approval contract.
+  const { triggerTransition, Overlay: solariTransitionOverlay } = useSolariTransition(reducedMotion, true);
   const recordingState = useRecordingStore((store) => store.state);
   const selectedDurationSeconds = useRecordingStore((store) => store.selectedDurationSeconds);
   const startedAtMs = useRecordingStore((store) => store.startedAtMs);
@@ -136,7 +169,20 @@ export default function AudioProofScreen() {
   const dispatch = useRecordingStore((store) => store.dispatch);
   const setNow = useRecordingStore((store) => store.setNow);
   const [phase, setPhase] = useState<ExperiencePhase>('splash');
+  // Every screen-level phase change goes through the same Solari curtain —
+  // `triggerTransition`'s own contract (the callback only fires at the curtain's
+  // midpoint, and always fires — see SolariTransitionOverlay) means this never
+  // adds a path where a navigation could be skipped or double-fired; it only
+  // delays the real `setPhase` call behind the same animation Welcome's own
+  // first transition already uses. Reduced Motion (inside `triggerTransition`
+  // itself) calls back immediately, so this is a no-op wrapper in that case.
+  const changePhase = useCallback((next: ExperiencePhase) => {
+    triggerTransition(() => setPhase(next));
+  }, [triggerTransition]);
   const [ageGateAccepted, setAgeGateAccepted] = useState<boolean | null>(null);
+  const [welcomeSeen, setWelcomeSeen] = useState<boolean | null>(null);
+  const [welcomeStartError, setWelcomeStartError] = useState<string | null>(null);
+  const welcomeStartInFlight = useRef(false);
   const [splashElapsed, setSplashElapsed] = useState(false);
   const [topic, setTopic] = useState<SpeakingTopic>(() => selectNextTopic(null));
   const [revealKey, setRevealKey] = useState(0);
@@ -150,6 +196,8 @@ export default function AudioProofScreen() {
   const [isQuickReadVisible, setIsQuickReadVisible] = useState(false);
   const [quickReadAutoStart, setQuickReadAutoStart] = useState(false);
   const [isSettingsVisible, setIsSettingsVisible] = useState(false);
+  const settingsButtonRef = useRef<View>(null);
+  const [settingsOrigin, setSettingsOrigin] = useState<{ height: number; width: number; x: number; y: number } | null>(null);
   const [isPlusPaywallVisible, setIsPlusPaywallVisible] = useState(false);
   const [isSkillPacksStoreVisible, setIsSkillPacksStoreVisible] = useState(false);
   const [ownedPackIds, setOwnedPackIds] = useState<SkillPackId[]>([]);
@@ -159,6 +207,13 @@ export default function AudioProofScreen() {
   const [challengeAttempt, setChallengeAttempt] = useState(false);
   const [activeChallengeToken, setActiveChallengeToken] = useState<string | null>(null);
   const [authenticatedUserId, setAuthenticatedUserId] = useState<string | null>(null);
+  // Owner-scoped saved-take selection and playback live in the recording data layer.
+  const ownerTakesPlayer = useMemo(
+    () => ({ play: audio.play, stopPlayback: audio.stopPlayback, isPlaying: audio.isPlaybackPlaying }),
+    [audio.isPlaybackPlaying, audio.play, audio.stopPlayback],
+  );
+  const ownerTakes = useOwnerSavedTakes(authenticatedUserId, ownerTakesPlayer);
+  const refreshOwnerTakes = ownerTakes.refresh;
   const [isStarting, setIsStarting] = useState(false);
   const [takeIdentity, setTakeIdentity] = useState<TakeIdentity>(() => createTakeIdentity());
   const serverAttemptId = getServerAttemptIdForTake(serverAttemptBinding, takeIdentity.clientAttemptId);
@@ -168,6 +223,7 @@ export default function AudioProofScreen() {
   const [micFlowSnapshotLoading, setMicFlowSnapshotLoading] = useState(false);
   const [micFlowSavePromptVisible, setMicFlowSavePromptVisible] = useState(false);
   const [retainedCompletedTake, setRetainedCompletedTake] = useState<SavedDrop | null>(null);
+  const [retainedTakeOwnerId, setRetainedTakeOwnerId] = useState<string | null>(null);
   const [completedTakeHidden, setCompletedTakeHidden] = useState(false);
   const [retainedTakeStartPromptVisible, setRetainedTakeStartPromptVisible] = useState(false);
   const [retainedTakeHydrating, setRetainedTakeHydrating] = useState(true);
@@ -194,6 +250,17 @@ export default function AudioProofScreen() {
   const operationGeneration = useRef(0);
   const countdownTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const takeIdentityLifecycleRef = useRef<TakeIdentityLifecycle>(createPendingTakeIdentity(takeIdentity));
+  const takeTwoBaselineDropRef = useRef<SavedDrop | null>(null);
+  const currentAuthOwnerRef = useRef<string | null>(null);
+  const authEventSeenRef = useRef(false);
+  const retainedTakeHydratorRef = useRef(createRetainedTakeHydrator(
+    (ownerId) => getSavedDrops(ownerId),
+    (ownerId, take, hydrating) => {
+      setRetainedTakeOwnerId(ownerId);
+      setRetainedCompletedTake(take);
+      setRetainedTakeHydrating(hydrating);
+    },
+  ));
   const takeTwoStartInFlight = useRef(false);
   const micFlowCompletionRef = useRef<string | null>(null);
   const micFlowIdentityRef = useRef<MicFlowRecordingIdentity | null>(null);
@@ -219,8 +286,8 @@ export default function AudioProofScreen() {
     hasHiddenCompletedTake,
     hasRetainedCompletedTake: Boolean(retainedCompletedTake),
   });
-  const firstUsePhase = phase === 'splash' && splashElapsed && ageGateAccepted !== null
-    ? firstScreenAfterSplash(ageGateAccepted)
+  const firstUsePhase = phase === 'splash' && splashElapsed && ageGateAccepted !== null && welcomeSeen !== null
+    ? firstScreenAfterSplash(ageGateAccepted, welcomeSeen)
     : phase;
   const displayedPhase: ExperiencePhase =
     (statePhase === 'completion' && completedTakeHidden ? firstUsePhase : statePhase) ??
@@ -229,6 +296,11 @@ export default function AudioProofScreen() {
       : recordingState === 'error'
         ? 'error'
         : firstUsePhase);
+  // Codex's own phase derivation decides the dock's mode too — see dockModeForPhase.
+  // 'completion' additionally requires a real recordingUri, mirroring the exact
+  // guard CompletionView's own render condition already uses, so the floating
+  // "Get a Quick Read" bar never appears with no completion screen behind it.
+  const dockMode = displayedPhase === 'completion' && !recordingUri ? null : dockModeForPhase(displayedPhase);
   const retainedChallengeMetadata = useMemo(() => {
     const retainedTopic = retainedCompletedTake ? getTopicById(retainedCompletedTake.topicId) : null;
     const category = retainedCompletedTake?.category ?? retainedTopic?.category;
@@ -297,6 +369,18 @@ export default function AudioProofScreen() {
     void hasAcceptedAgeGate().then((accepted) => {
       if (!cancelled) {
         setAgeGateAccepted(accepted);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void hasSeenWelcome().then((seen) => {
+      if (!cancelled) {
+        setWelcomeSeen(seen);
       }
     });
     return () => {
@@ -400,6 +484,12 @@ export default function AudioProofScreen() {
 
   const handleMicFlowAuthTransition = useCallback((session: Awaited<ReturnType<typeof getSession>>) => {
     const nextOwnerId = session?.user?.id ?? null;
+    authEventSeenRef.current = true;
+    currentAuthOwnerRef.current = session?.user && !session.user.is_anonymous ? session.user.id : null;
+    if (retainedTakeHydratorRef.current.ownerId !== nextOwnerId || !retainedTakeHydratorRef.current.initialized) {
+      retainedTakeHydratorRef.current.transition(nextOwnerId);
+      takeTwoBaselineDropRef.current = null;
+    }
     const captured = micFlowIdentityRef.current;
     micFlowIdentityGenerationRef.current += 1;
     micFlowIdentityRef.current = null;
@@ -422,20 +512,15 @@ export default function AudioProofScreen() {
 
   useEffect(() => {
     let cancelled = false;
-    void getMicFlowOwnerId().then(async (ownerId) => {
-      const restored = (await getSavedDrops(ownerId))[0] ?? null;
-      if (!cancelled) {
-        setRetainedCompletedTake(restored);
-        setRetainedTakeHydrating(false);
-      }
+    const hydrator = retainedTakeHydratorRef.current;
+    void getMicFlowOwnerId().then((ownerId) => {
+      if (!cancelled && !authEventSeenRef.current) hydrator.transition(ownerId);
     }).catch(() => {
-      if (!cancelled) {
-        setRetainedCompletedTake(null);
-        setRetainedTakeHydrating(false);
-      }
+      if (!cancelled && !authEventSeenRef.current) hydrator.transition(null);
     });
     return () => {
       cancelled = true;
+      hydrator.invalidate();
     };
   }, []);
 
@@ -621,18 +706,23 @@ export default function AudioProofScreen() {
       selectedDurationSeconds,
       topicId: topic.id,
     };
+    const linkedTake = takeTwoBaselineRunId
+      ? takeTwoBaselineDropRef.current && linkTakeTwoSavedDrop(takeTwoBaselineDropRef.current, retainedTake)
+      : retainedTake;
+    if (!linkedTake) throw new Error('The saved first take no longer matches this Take Two. Your recording remains available.');
     try {
-      const verifiedTake = await saveAndVerifySavedDrop(retainedTake, { plus: await getPlusDisplayEligibility() });
+      const verifiedTake = await saveAndVerifySavedDrop(linkedTake, { plus: await getPlusDisplayEligibility() });
       setRetainedCompletedTake(verifiedTake);
+      void refreshOwnerTakes();
       return verifiedTake;
     } catch (error) {
       if (error instanceof SavedDropLimitError) {
-        await trackEvent('saved_drop_limit_reached', { dedupeKey: `saved-limit:${retainedTake.ownerId}:${new Date().toISOString().slice(0, 10)}` });
+        await trackEvent('saved_drop_limit_reached', { dedupeKey: `saved-limit:${linkedTake.ownerId}:${new Date().toISOString().slice(0, 10)}` });
         setActionError('You already have three Saved Drops, the Free plan limit. Upgrade to Plus to keep this one, or discard it and choose another prompt.');
       }
       throw error;
     }
-  }, [selectedDurationSeconds, topic.category, topic.id, topic.prompt]);
+  }, [refreshOwnerTakes, selectedDurationSeconds, takeTwoBaselineRunId, topic.category, topic.id, topic.prompt]);
 
   const beginNewTake = useCallback((comparisonBaselineRunId: string | null = null, nextTakeIdentity = createTakeIdentity()) => {
     micFlowIdentityGenerationRef.current += 1;
@@ -645,6 +735,7 @@ export default function AudioProofScreen() {
     setChallengeAttempt(false);
     setServerAttemptBinding(null);
     setTakeTwoBaselineRunId(comparisonBaselineRunId);
+    if (!comparisonBaselineRunId) takeTwoBaselineDropRef.current = null;
     setIsQuickReadVisible(false);
     setMicFlowStatus('idle');
     setMicFlowSavePromptVisible(false);
@@ -963,12 +1054,23 @@ export default function AudioProofScreen() {
   const closeCompletedTake = useCallback(async () => {
     try {
       await audio.stopPlayback();
-      if (useRecordingStore.getState().state === 'completed') {
-        dispatch({ type: 'DELETE_RECORDING' });
-      }
-      setCompletedTakeHidden(true);
-      setPhase('topic_reveal');
-      setActionError(null);
+      // Same reasoning as Welcome/Age Gate's own triggerTransition calls:
+      // flipping these synchronously would swap the screen away one render
+      // early, bypassing the tile curtain — defer them to its midpoint.
+      // `DELETE_RECORDING` belongs in this same deferred group: it resets
+      // `recordingState` away from 'completed', which `displayedPhase`
+      // derives from directly — dispatching it here, before the transition,
+      // let the completion screen swap away uncurtained for one render
+      // before the curtain itself then played and settled back to the same
+      // destination, reading as a visible double switch.
+      triggerTransition(() => {
+        if (useRecordingStore.getState().state === 'completed') {
+          dispatch({ type: 'DELETE_RECORDING' });
+        }
+        setCompletedTakeHidden(true);
+        setPhase('topic_reveal');
+        setActionError(null);
+      });
     } catch (playbackCleanupError) {
       setActionError(
         playbackCleanupError instanceof Error
@@ -976,7 +1078,7 @@ export default function AudioProofScreen() {
           : 'Unable to stop saved take playback. Your saved take is still available.',
       );
     }
-  }, [audio, dispatch]);
+  }, [audio, dispatch, triggerTransition]);
 
   const retrySaveFinalizedAttempt = useCallback(async () => {
     const state = useRecordingStore.getState();
@@ -1161,6 +1263,10 @@ export default function AudioProofScreen() {
 
   const beginRecording = useCallback(async (options?: { keepRetainedTake?: boolean; replaceRetainedTake?: boolean }) => {
     if (startInFlight.current || recordingState === 'recording' || displayedPhase !== 'duration_selection') {
+      return;
+    }
+    if (takeTwoBaselineRunId && options?.replaceRetainedTake) {
+      setActionError('Your first take must remain saved while recording Take Two.');
       return;
     }
 
@@ -1380,9 +1486,18 @@ export default function AudioProofScreen() {
     if (!baselineRunId || takeTwoStartInFlight.current) {
       return;
     }
+    const baseline = retainedCompletedTake;
+    if (
+      !baseline ||
+      baseline.clientAttemptId !== takeIdentityLifecycleRef.current.identity.clientAttemptId ||
+      baseline.ownerId !== retainedTakeHydratorRef.current.ownerId
+    ) {
+      setActionError('The saved first take is not ready. Return to its Saved Drop before starting Take Two.');
+      return;
+    }
     takeTwoStartInFlight.current = true;
     operationGeneration.current += 1;
-    const previousRecordingUri = recordingUri;
+    takeTwoBaselineDropRef.current = baseline;
     const nextTake = createTakeTwoTake({
       baselineRunId,
       duration: selectedDurationSeconds,
@@ -1393,10 +1508,7 @@ export default function AudioProofScreen() {
     setActionError(null);
     setPhase('duration_selection');
     takeTwoStartInFlight.current = false;
-    if (previousRecordingUri) {
-      void deleteRetainedCompletedTake(previousRecordingUri).catch(() => undefined);
-    }
-  }, [beginNewTake, deleteRetainedCompletedTake, dispatch, recordingUri, selectedDurationSeconds, topic.id]);
+  }, [beginNewTake, dispatch, retainedCompletedTake, selectedDurationSeconds, topic.id]);
 
   const retryAttempt = useCallback(async () => {
     try {
@@ -1494,6 +1606,22 @@ export default function AudioProofScreen() {
     }
   }, [currentAttempt, micFlowSavePromptVisible, requiresNewDropAfterDevLogin, serverAttemptId]);
 
+  // Lifted out of CompletionView so the "Upload & get my Quick Read" primary action
+  // can live in the floating MorphingDropDock's review content instead — same guard,
+  // same label swap, same underlying openQuickRead() call, just relocated.
+  const [quickReadStarting, setQuickReadStarting] = useState(false);
+  const startQuickReadFromCompletion = useCallback(async () => {
+    if (quickReadStarting) {
+      return;
+    }
+    setQuickReadStarting(true);
+    try {
+      await openQuickRead();
+    } finally {
+      setQuickReadStarting(false);
+    }
+  }, [openQuickRead, quickReadStarting]);
+
   const shareSavedDrop = useCallback(async () => {
     if (!challengeShareEligible || !retainedCompletedTake || !retainedChallengeMetadata || !authenticatedUserId) {
       return;
@@ -1590,8 +1718,21 @@ export default function AudioProofScreen() {
     }
   }, [closeCompletedTake]);
 
-  const retainedTakeCard = recoveryPresentation === 'retained-take' ? (
+  // Only an explicitly linked Take Two pair is offered; pairing is never inferred from prompt text.
+  const takeSelector: TakeSelectorModel | null = ownerTakes.pairedTakes.length === 2 ? {
+    takes: ownerTakes.pairedTakes,
+    hydrating: ownerTakes.hydrating,
+    selectedTakeId: ownerTakes.selectedTakeId,
+    playback: ownerTakes.playback,
+    onSelect: (id) => { void ownerTakes.selectTake(id); },
+    onPlay: (id) => { void ownerTakes.playTake(id); },
+    onStop: () => { void ownerTakes.stopPlayback(); },
+  } : null;
+
+  const retainedTakeCard = recoveryPresentation === 'retained-take' &&
+    canShowRetainedTakeCard(retainedCompletedTake, retainedTakeOwnerId) ? (
     <RetainedTakeCard
+      takeSelector={takeSelector && !isQuickReadVisible ? <TakeSelector model={takeSelector} /> : null}
       challengeAction={(
         retainedSavedDropEligible && !challengeLinkHydrating && activeChallengeShareLink ? (
           <ChallengeShareAction eligible mode="reuse" onError={setActionError} onShare={shareExistingChallenge} />
@@ -1610,27 +1751,101 @@ export default function AudioProofScreen() {
   ) : null;
 
   if (challengePreparation.status === 'preparing' || challengePreparation.status === 'error') {
-    return <ChallengeTransitionView onDismiss={dismissChallengePreparation} state={challengePreparation} />;
+    return (
+      <View collapsable={false} ref={screenSnapshotRootRef} style={styles.screenSnapshotRoot}>
+        <ChallengeTransitionView onDismiss={dismissChallengePreparation} state={challengePreparation} />
+      </View>
+    );
   }
 
+  // Built once here (not inline in the dock's own JSX below) so the exact same
+  // real handlers/guards each phase's own screen already uses are reused verbatim,
+  // not re-derived — matching "keep the existing recording machine authoritative."
+  const recordingDockContent = dockMode === 'recording' ? (
+    <RecordingDockContent
+      isCompleting={recordingState === 'completing'}
+      isPaused={recordingState === 'paused' || recordingState === 'cancelling'}
+      onStop={() => void stopRecording()}
+    />
+  ) : null;
+  const reviewDockContent = dockMode === 'review' ? (
+    <ActionButton disabled={quickReadStarting} label={quickReadStarting ? 'Starting Quick Read…' : 'Upload & get my Quick Read'} onPress={() => void startQuickReadFromCompletion()} />
+  ) : null;
+
   if (displayedPhase === 'splash') {
-    return <SplashReveal reducedMotion={reducedMotion} />;
+    return (
+      <View collapsable={false} ref={screenSnapshotRootRef} style={styles.screenSnapshotRoot}>
+        <SplashReveal reducedMotion={reducedMotion} />
+      </View>
+    );
+  }
+
+  if (displayedPhase === 'welcome') {
+    return (
+      <>
+        <View collapsable={false} ref={screenSnapshotRootRef} style={styles.screenSnapshotRoot}>
+          <WelcomeScreen
+            errorMessage={welcomeStartError}
+            onStart={() => {
+              if (welcomeStartInFlight.current) {
+                return;
+              }
+              welcomeStartInFlight.current = true;
+              setWelcomeStartError(null);
+              void (async () => {
+                try {
+                  await saveWelcomeSeen();
+                } catch (saveError) {
+                  welcomeStartInFlight.current = false;
+                  setWelcomeStartError(
+                    saveError instanceof Error ? saveError.message : 'Unable to save your progress. Try again.',
+                  );
+                  return;
+                }
+                // Setting welcomeSeen alone (synchronously, outside the transition)
+                // would already flip firstUsePhase/displayedPhase away from Welcome
+                // one render early, bypassing the curtain — both setters must be
+                // deferred to the same midpoint callback, exactly like Age Gate's own.
+                triggerTransition(() => {
+                  setWelcomeSeen(true);
+                  setPhase(firstScreenAfterSplash(ageGateAccepted ?? false, true));
+                });
+                welcomeStartInFlight.current = false;
+              })();
+            }}
+          />
+        </View>
+        {solariTransitionOverlay}
+      </>
+    );
   }
 
   return (
     <>
+      <View collapsable={false} ref={screenSnapshotRootRef} style={styles.screenSnapshotRoot}>
       <AppShell
         header={displayedPhase === 'completion' ? null : (
           <AppHeader
-            onBack={displayedPhase === 'duration_selection' ? () => setPhase('topic_reveal') : undefined}
+            onBack={displayedPhase === 'duration_selection' ? () => changePhase('topic_reveal') : undefined}
             onSettings={() => {
               if (quickReadOwnsSettings) {
                 return;
               }
+              // Measured while the button is still mounted (the imminent
+              // `setIsSettingsVisible(true)` hides it, via `settingsHidden`,
+              // on the very next render) — the async bridge callback still
+              // resolves with its real position, exactly like
+              // QuickReadFlow's own score-card expand measurement.
+              settingsButtonRef.current?.measureInWindow((x, y, width, height) => {
+                if (width > 0 && height > 0) {
+                  setSettingsOrigin({ height, width, x, y });
+                }
+              });
               setIsAuthFlowVisible(false);
               setIsQuickReadVisible(false);
               setIsSettingsVisible(true);
             }}
+            ref={settingsButtonRef}
             settingsHidden={settingsHidden}
           />
         )}>
@@ -1640,8 +1855,14 @@ export default function AudioProofScreen() {
             <AgeGate
               onAccept={async () => {
                 await saveAgeGateAcceptance();
-                setAgeGateAccepted(true);
-                setPhase('topic_reveal');
+                // Setting ageGateAccepted alone (synchronously, outside the
+                // transition) would already flip firstUsePhase/displayedPhase
+                // away from Age Gate one render early, bypassing the curtain —
+                // both setters must be deferred to the same midpoint callback.
+                triggerTransition(() => {
+                  setAgeGateAccepted(true);
+                  setPhase('topic_reveal');
+                });
               }}
             />
           )}
@@ -1667,7 +1888,7 @@ export default function AudioProofScreen() {
                     difficulty={activePackId ? topic.difficulty ?? null : null}
                     onExplorePacks={activeChallengeToken ? undefined : () => setIsSkillPacksStoreVisible(true)}
                     onComplete={ignoreSolariComplete}
-                    onContinue={() => setPhase('duration_selection')}
+                    onContinue={() => changePhase('duration_selection')}
                     onNewDrop={chooseNewTopic}
                     onFreePrompt={activePackId ? chooseFreeTopic : undefined}
                     prompt={topic.prompt}
@@ -1675,7 +1896,7 @@ export default function AudioProofScreen() {
                     revealKey={revealKey}
                     flowCard={(
                       <View style={styles.flowStack} testID="flow-region">
-                        <MicFlowCard loading={micFlowSnapshotLoading} snapshot={micFlowSnapshot} />
+                        <MicFlowCard loading={micFlowSnapshotLoading} reducedMotion={reducedMotion} snapshot={micFlowSnapshot} />
                         {retainedTakeCard}
                       </View>
                     )}
@@ -1693,6 +1914,7 @@ export default function AudioProofScreen() {
                     onDeleteTakeAndStart={deleteTakeAndStart}
                     onKeepSavedTake={keepSavedTake}
                     prompt={topic.prompt}
+                    reducedMotion={reducedMotion}
                     retainedTakePromptVisible={retainedTakeStartPromptVisible || hasRetainedTakeAvailable}
                     selectedDuration={selectedDurationSeconds}
                     plusEnabled={plusEnabled}
@@ -1705,7 +1927,7 @@ export default function AudioProofScreen() {
                     stackedDurations={layout.stackControls}
                     supportCard={(
                       <View style={styles.flowStack} testID="flow-region">
-                        <MicFlowCard loading={micFlowSnapshotLoading} snapshot={micFlowSnapshot} />
+                        <MicFlowCard loading={micFlowSnapshotLoading} reducedMotion={reducedMotion} snapshot={micFlowSnapshot} />
                         {retainedTakeCard}
                       </View>
                     )}
@@ -1730,15 +1952,14 @@ export default function AudioProofScreen() {
             cleanupPending={cleanupPending || cleanupInFlight.current}
             isCompleting={recordingState === 'completing'}
             isPaused={recordingState === 'paused' || recordingState === 'cancelling'}
+            meteringDb={audio.displayMetering}
             onCancel={() => void cancelActiveRecording()}
             onHoldRelease={() => dispatch({ type: 'CANCEL_HOLD_RELEASED' })}
             onHoldStart={() => dispatch({ type: 'CANCEL_HOLD_STARTED' })}
             onResume={() => void resumeRecording()}
-            onStop={() => void stopRecording()}
             prompt={topic.prompt}
             reducedMotion={reducedMotion}
             remainingMs={remainingMs}
-            selectedDuration={selectedDurationSeconds}
           />
                 )}
 
@@ -1782,7 +2003,7 @@ export default function AudioProofScreen() {
           <CompletionView
             flowCard={(
               <View style={styles.flowColumnStacked} testID="flow-region">
-                <MicFlowCard loading={micFlowSnapshotLoading} snapshot={micFlowSnapshot} />
+                <MicFlowCard loading={micFlowSnapshotLoading} reducedMotion={reducedMotion} snapshot={micFlowSnapshot} />
               </View>
             )}
             headline={COMPLETION_HEADLINES[0]}
@@ -1799,15 +2020,12 @@ export default function AudioProofScreen() {
                 dispatch({ type: 'FAILURE', message: playError instanceof Error ? playError.message : 'Unable to play recording.' });
               })
             }
-            onQuickRead={openQuickRead}
             onShare={shareSavedDrop}
             onShareError={setActionError}
             onRetry={() => void retryAttempt()}
             prompt={topic.prompt}
             recordingUri={recordingUri}
             reducedMotion={reducedMotion}
-            challengeCategory={retainedChallengeMetadata?.category ?? null}
-            challengeDurationSeconds={retainedChallengeMetadata?.durationSeconds ?? null}
             shareChallengeEligible={challengeShareEligible && !challengeLinkHydrating && (!activeOwnerChallenge || Boolean(activeChallengeShareLink))}
             shareChallengeMode={activeChallengeShareLink ? 'reuse' : 'create'}
           />
@@ -1818,7 +2036,7 @@ export default function AudioProofScreen() {
                 <View
                   style={[styles.flowColumn, !layout.useTwoColumns && styles.flowColumnStacked]}
                   testID="flow-region">
-                  <MicFlowCard loading={micFlowSnapshotLoading} snapshot={micFlowSnapshot} />
+                  <MicFlowCard loading={micFlowSnapshotLoading} reducedMotion={reducedMotion} snapshot={micFlowSnapshot} />
                 </View>
               )}
             </View>
@@ -1829,7 +2047,16 @@ export default function AudioProofScreen() {
       <SignupFlow
         attempt={currentAttempt ?? recoveryAttempt}
         mode={authFlowMode}
-        onAttemptClaimed={(attemptId) => setServerAttemptBinding({ clientAttemptId: takeIdentity.clientAttemptId, serverAttemptId: attemptId })}
+        onAttemptClaimed={({ serverAttemptId: claimedAttemptId, clientAttemptId, ownerId }) => {
+          const binding = bindServerAttemptForSelectedTake({
+            requestOwnerId: ownerId,
+            currentOwnerId: currentAuthOwnerRef.current,
+            requestTakeId: clientAttemptId,
+            selectedTakeId: takeIdentityLifecycleRef.current.identity.clientAttemptId,
+            serverAttemptId: claimedAttemptId,
+          });
+          if (binding) setServerAttemptBinding(binding);
+        }}
         onDeveloperLogin={handleDeveloperLogin}
         onClose={() => {
           setIsAuthFlowVisible(false);
@@ -1846,6 +2073,7 @@ export default function AudioProofScreen() {
       />
       <SettingsSheet
         onClose={() => setIsSettingsVisible(false)}
+        origin={settingsOrigin}
         onOpenSignIn={() => {
           setAuthFlowMode('sign-in');
           useAuthFlowStore.getState().setStep('sign_in_email');
@@ -1867,9 +2095,13 @@ export default function AudioProofScreen() {
         attemptId={serverAttemptId}
         audioExtension={quickReadAudioExtension(recordingUri)}
         audioUri={recordingUri}
+        category={topic.category}
         idempotencyKey={takeIdentity.quickReadIdempotencyKey}
         onClose={(options) => {
           setIsQuickReadVisible(false);
+          if (ownerTakes.playback.state === 'playing' || ownerTakes.playback.state === 'loading') {
+            void ownerTakes.stopPlayback();
+          }
           setQuickReadAutoStart(false);
           if (takeTwoBaselineRunId && !options?.preserveTakeTwoBaseline) {
             setTakeTwoBaselineRunId(null);
@@ -1882,6 +2114,7 @@ export default function AudioProofScreen() {
         onTakeTwo={beginTakeTwo}
         prompt={topic.prompt}
         reducedMotion={reducedMotion}
+        takeSelector={takeSelector}
         takeTwoBaselineRunId={takeTwoBaselineRunId}
         takeId={takeIdentity.clientAttemptId}
         visible={isQuickReadVisible}
@@ -1895,6 +2128,22 @@ export default function AudioProofScreen() {
         onPlusAccessUpdated={setPlusEnabled}
         onPractice={practicePackTopic}
         visible={isSkillPacksStoreVisible}
+      />
+      {dockMode && (
+        <MorphingDropDock
+          mode={dockMode}
+          recordingContent={recordingDockContent}
+          reducedMotionOverride={reducedMotion}
+          reviewContent={reviewDockContent}
+        />
+      )}
+      </View>
+      {solariTransitionOverlay}
+      <CompletionBloomTransition
+        active={recordingState === 'completing' || recordingState === 'completed'}
+        color={colors.ink}
+        isReady={recordingState === 'completed'}
+        reducedMotion={reducedMotion}
       />
     </>
   );
@@ -1947,7 +2196,9 @@ function TopicReveal({
       <ActionButton
         accessibilityHint="Shows a different local prompt"
         label="New Drop!"
+        neonRingAccent
         onPress={onNewDrop}
+        reducedMotion={reducedMotion}
         emphasizedBorder
         secondary
       />
@@ -1960,12 +2211,15 @@ function TopicReveal({
       />
       <ActionButton
         accessibilityHint="Opens recording preparation for this prompt"
+        flashAccent
         label="Let’s Go!"
+        large
         onPress={onContinue}
+        reducedMotion={reducedMotion}
         testID="prompt-continue"
       />
       {onFreePrompt && <ActionButton label="Choose a free prompt" onPress={onFreePrompt} secondary />}
-      {onExplorePacks && <ActionButton label="Explore Skill Packs" onPress={onExplorePacks} secondary />}
+      {onExplorePacks && <ActionButton emphasizedLabel label="Explore Skill Packs" onPress={onExplorePacks} secondary />}
       {flowCard}
     </View>
   );
@@ -1981,6 +2235,7 @@ function DurationSelection({
   onPermissionRetry,
   onUpgrade,
   prompt,
+  reducedMotion,
   retainedTakePromptVisible,
   selectedDuration,
   plusEnabled,
@@ -1998,6 +2253,7 @@ function DurationSelection({
   onPermissionRetry: () => void;
   onUpgrade: () => void;
   prompt: string;
+  reducedMotion: boolean;
   retainedTakePromptVisible: boolean;
   selectedDuration: RecordingDuration;
   plusEnabled: boolean;
@@ -2009,11 +2265,11 @@ function DurationSelection({
   const replacementChoiceRequired = retainedTakePromptVisible;
 
   return (
-    <View style={styles.section} testID="duration-selection">
+    <View style={[styles.section, styles.durationSection]} testID="duration-selection">
       <Text accessibilityRole="header" style={styles.sectionTitle}>Today’s Drop</Text>
-      <PromptCard prompt={prompt} />
+      <PromptCard large prompt={prompt} />
       {locked && <Text style={styles.lockedTakeNote}>TAKE TWO · SAME PROMPT AND CLOCK</Text>}
-      <DurationPicker disabled={locked} onChange={setDuration} onUpgrade={onUpgrade} plusEnabled={plusEnabled} selected={selectedDuration} stacked={stackedDurations} />
+      <DurationPicker disabled={locked} large onChange={setDuration} onUpgrade={onUpgrade} plusEnabled={plusEnabled} reducedMotion={reducedMotion} selected={selectedDuration} stacked={stackedDurations} />
       {actionError && (
         <View style={styles.inlineNotice}>
           <Text style={styles.inlineNoticeText}>{actionError}</Text>
@@ -2026,26 +2282,33 @@ function DurationSelection({
           style={styles.retainedTakePrompt}
           testID="retained-take-start-prompt">
           <Text accessibilityRole="header" style={styles.retainedTakeTitle}>You have a saved take.</Text>
-          <Text style={styles.retainedTakeBody}>Keep it for later, or delete it before starting a new Drop.</Text>
+          <Text style={styles.retainedTakeBody}>{locked
+            ? 'Your first take stays saved while you record Take Two.'
+            : 'Keep it for later, or delete it before starting a new Drop.'}</Text>
           <ActionButton
             accessibilityHint="Keeps the saved recording recoverable and starts this new Drop"
             label="Keep Saved Take and Start"
             onPress={onKeepSavedTake}
             secondary
           />
-          <ActionButton
-            accessibilityHint="Deletes the saved local recording before starting this new Drop"
-            label="Delete Take and Start"
-            onPress={onDeleteTakeAndStart}
-          />
+          {!locked && (
+            <ActionButton
+              accessibilityHint="Deletes the saved local recording before starting this new Drop"
+              label="Delete Take and Start"
+              onPress={onDeleteTakeAndStart}
+            />
+          )}
         </View>
       )}
       {!replacementChoiceRequired && (
         <ActionButton
           accessibilityHint="Starts microphone preparation and the countdown"
           disabled={isStarting}
+          flashAccent
           label={isStarting ? 'Preparing your Drop…' : 'Let’s Go!'}
+          large
           onPress={onBegin}
+          reducedMotion={reducedMotion}
         />
       )}
       {supportCard}
@@ -2053,7 +2316,7 @@ function DurationSelection({
   );
 }
 
-function RetainedTakeCard({ challengeAction, onResume }: { challengeAction: ReactNode; onResume: () => void }) {
+function RetainedTakeCard({ challengeAction, onResume, takeSelector }: { challengeAction: ReactNode; onResume: () => void; takeSelector?: ReactNode }) {
   return (
     <View
       accessibilityLabel="Saved take card"
@@ -2071,6 +2334,7 @@ function RetainedTakeCard({ challengeAction, onResume }: { challengeAction: Reac
           secondary
         />
         {challengeAction}
+        {takeSelector}
       </View>
     </View>
   );
@@ -2090,9 +2354,13 @@ function CountdownView({
   return (
     <View style={styles.centerSection}>
       <Text style={styles.eyebrow}>GET SET</Text>
-      <Animated.Text accessibilityLiveRegion="polite" style={[styles.countdownNumber, reducedMotion && styles.countdownNumberStatic]}>
-        {countdownNumber}
-      </Animated.Text>
+      <StudioDigitTimer
+        color={colors.coral}
+        fontSize={138}
+        fontWeight="700"
+        reducedMotion={reducedMotion}
+        value={countdownNumber}
+      />
       <Text accessibilityRole="header" style={styles.sectionTitle}>Find your first sentence.</Text>
       <Text style={styles.centerPrompt}>{prompt}</Text>
       <ActionButton label="Cancel countdown" onPress={onCancel} secondary />
@@ -2104,37 +2372,47 @@ function RecordingView({
   cleanupPending,
   isCompleting,
   isPaused,
+  meteringDb,
   onCancel,
   onHoldRelease,
   onHoldStart,
   onResume,
-  onStop,
   prompt,
   reducedMotion,
   remainingMs,
-  selectedDuration,
 }: {
   cleanupPending: boolean;
   isCompleting: boolean;
   isPaused: boolean;
+  meteringDb: number | null;
   onCancel: () => void;
   onHoldRelease: () => void;
   onHoldStart: () => void;
   onResume: () => void;
-  onStop: () => void;
   prompt: string;
   reducedMotion: boolean;
   remainingMs: number;
-  selectedDuration: RecordingDuration;
 }) {
+  const indicatorPhase = isPaused ? 'paused' : isCompleting ? 'completing' : 'recording';
   return (
     <View style={styles.centerSection}>
-      <RecordingPulse isPaused={isPaused} reducedMotion={reducedMotion} />
+      <RecordingIndicator meteringDb={meteringDb} phase={indicatorPhase} reducedMotion={reducedMotion} />
       <Text style={styles.eyebrow}>{isPaused ? 'PAUSED' : 'RECORDING'}</Text>
-      <Text accessibilityLiveRegion="polite" style={styles.timer}>{formatSpeakingTime(remainingMs)}</Text>
-      <Text style={styles.timerTarget}>{selectedDuration}s Drop</Text>
+      <StudioDigitTimer
+        color={colors.inkStrong}
+        fontSize={78}
+        fontWeight="700"
+        reducedMotion={reducedMotion}
+        value={formatSpeakingTime(remainingMs)}
+      />
       <PromptCard prompt={prompt} />
-      {isPaused ? (
+      {/* The plain "Stop" button (not paused) now lives in the floating
+          MorphingDropDock's recording content instead — see RecordingDockContent
+          below. The paused Resume/HoldToCancel cluster stays here, inline, unmoved:
+          the dock's fixed 72pt height (with overflow:hidden) can't be verified to
+          fit that taller cluster without visual testing, and the integration
+          request named "Stop" specifically, not pause/resume/hold-cancel. */}
+      {isPaused && (
         <View
           accessibilityLabel="Paused recording controls"
           style={[styles.actionStack, styles.pausedControlColumn]}
@@ -2143,6 +2421,7 @@ function RecordingView({
             accessibilityHint="Continues recording into the same local audio file"
             disabled={cleanupPending}
             label="Resume"
+            large
             onPress={onResume}
           />
           <HoldToCancel
@@ -2153,43 +2432,37 @@ function RecordingView({
             reducedMotion={reducedMotion}
           />
         </View>
-      ) : (
-        <ActionButton
-          accessibilityHint="Pauses this recording without finalizing it"
-          disabled={isCompleting}
-          label={isCompleting ? 'Saving Drop…' : 'Stop'}
-          onPress={onStop}
-        />
       )}
     </View>
   );
 }
 
-function RecordingPulse({ isPaused, reducedMotion }: { isPaused: boolean; reducedMotion: boolean }) {
-  const [opacity] = useState(() => new Animated.Value(isPaused || reducedMotion ? 0.85 : 1));
-
-  useEffect(() => {
-    if (isPaused || reducedMotion) {
-      opacity.stopAnimation();
-      opacity.setValue(isPaused ? 0.45 : 0.85);
-      return;
-    }
-    const pulse = Animated.loop(
-      Animated.sequence([
-        Animated.timing(opacity, { duration: 900, toValue: 0.35, useNativeDriver: true }),
-        Animated.timing(opacity, { duration: 900, toValue: 1, useNativeDriver: true }),
-      ]),
-    );
-    pulse.start();
-    return () => pulse.stop();
-  }, [isPaused, opacity, reducedMotion]);
-
-  return <Animated.View style={[styles.liveDot, { opacity }]} />;
+/**
+ * The plain "Stop" button that used to render inline at the bottom of
+ * RecordingView when not paused — relocated into the floating MorphingDropDock's
+ * recording content, same handler, same disabled/label logic, same accessibility
+ * hint, just anchored in the dock instead. Renders nothing while paused (the real
+ * Resume/HoldToCancel cluster stays inline in RecordingView — see above).
+ */
+function RecordingDockContent({ isCompleting, isPaused, onStop }: {
+  isCompleting: boolean;
+  isPaused: boolean;
+  onStop: () => void;
+}) {
+  if (isPaused) {
+    return null;
+  }
+  return (
+    <ActionButton
+      accessibilityHint="Pauses this recording without finalizing it"
+      disabled={isCompleting}
+      label={isCompleting ? 'Saving Drop…' : 'Stop'}
+      onPress={onStop}
+    />
+  );
 }
 
 function CompletionView({
-  challengeCategory,
-  challengeDurationSeconds,
   flowCard,
   headline,
   isPlaybackPlaying,
@@ -2200,7 +2473,6 @@ function CompletionView({
   onDismiss,
   onPause,
   onPlay,
-  onQuickRead,
   onShare,
   onShareError,
   onRetry,
@@ -2210,8 +2482,6 @@ function CompletionView({
   shareChallengeEligible,
   shareChallengeMode,
 }: {
-  challengeCategory: string | null;
-  challengeDurationSeconds: RecordingDuration | null;
   flowCard: ReactNode;
   headline: string;
   isPlaybackPlaying: boolean;
@@ -2222,7 +2492,6 @@ function CompletionView({
   onDismiss: () => void;
   onPause: () => void;
   onPlay: () => void;
-  onQuickRead: () => Promise<boolean>;
   onShare: () => Promise<void>;
   onShareError: (message: string) => void;
   onRetry: () => void;
@@ -2233,19 +2502,6 @@ function CompletionView({
   shareChallengeMode: 'create' | 'reuse';
 }) {
   const [deleteConfirmationVisible, setDeleteConfirmationVisible] = useState(false);
-  const [quickReadStarting, setQuickReadStarting] = useState(false);
-
-  const startQuickRead = async () => {
-    if (quickReadStarting) {
-      return;
-    }
-    setQuickReadStarting(true);
-    try {
-      await onQuickRead();
-    } finally {
-      setQuickReadStarting(false);
-    }
-  };
 
   return (
     <>
@@ -2267,14 +2523,10 @@ function CompletionView({
         <Text style={styles.completionBody}>Drop Saved</Text>
         <Text accessibilityElementsHidden style={styles.recordingMetadata} testID="recording-uri">{recordingUri}</Text>
         <PromptCard prompt={prompt} />
-        {challengeCategory && challengeDurationSeconds ? (
-          <Text accessibilityLabel={`Challenge details: ${challengeCategory}, ${challengeDurationSeconds} seconds`} style={styles.challengeMetadata}>
-            {challengeCategory} · {challengeDurationSeconds}s
-          </Text>
-        ) : null}
-        <ShareCard prompt={prompt} />
         <View style={styles.actionStack}>
-          <ActionButton disabled={quickReadStarting} label={quickReadStarting ? 'Starting Quick Read…' : 'Upload & get my Quick Read'} onPress={() => void startQuickRead()} />
+          {/* The primary "Upload & get my Quick Read" action now lives in the floating
+              MorphingDropDock's review content (rendered once, near the top-level
+              return), so it stays anchored in the same place idle/recording used. */}
           <ChallengeShareAction eligible={shareChallengeEligible} mode={shareChallengeMode} onError={onShareError} onShare={onShare} />
           <ActionButton label={isPlaybackPlaying ? 'Pause' : 'Play Drop'} onPress={isPlaybackPlaying ? onPause : onPlay} secondary />
           {!deleteConfirmationVisible ? (
@@ -2293,6 +2545,16 @@ function CompletionView({
           )}
         </View>
         {flowCard}
+        {/* The floating MorphingDropDock renders as an absolutely-positioned
+            sibling outside this screen's scroll view (see the top-level
+            return), so it never reserves its own space in the normal
+            layout flow. This screen's own content is tall enough to reach
+            the bottom of the viewport, where the dock would otherwise
+            visually sit on top of it — this spacer reserves the dock's own
+            footprint, plus extra clearance (shorter devices/content mixes
+            can still land "Retry Drop"/"Delete Drop" right at that edge)
+            so the real last content always stays fully clear of it. */}
+        <View style={{ height: DOCK_FOOTPRINT_HEIGHT + spacing.lg + 88 }} />
       </View>
       <MicFlowSavePrompt
         disabled={micFlowStatus === 'pending'}
@@ -2319,7 +2581,7 @@ function MicFlowSavePrompt({
           <Text style={styles.eyebrow}>MIC SAVE</Text>
           <Text accessibilityRole="header" style={styles.savePromptTitle}>You missed yesterday.</Text>
           <Text style={styles.savePromptBody}>Use a Mic Save to protect your Flow?</Text>
-          <ActionButton disabled={disabled} label={disabled ? 'Protecting your Flow…' : 'Use Mic Save'} onPress={() => onDecision(true)} />
+          <ActionButton disabled={disabled} label={disabled ? 'Protecting your Flow…' : 'Use Mic Save'} large onPress={() => onDecision(true)} />
           <ActionButton disabled={disabled} label="Continue without Save" onPress={() => onDecision(false)} secondary />
         </View>
       </View>
@@ -2349,7 +2611,7 @@ function StatusPanel({
       <Text accessibilityRole="header" style={styles.sectionTitle}>{title}</Text>
       <Text style={styles.centerPrompt}>{prompt}</Text>
       <Text style={styles.errorText}>{body}</Text>
-      <ActionButton label={actionLabel} onPress={onAction} />
+      <ActionButton label={actionLabel} large onPress={onAction} />
       {secondaryActionLabel && onSecondaryAction && <ActionButton label={secondaryActionLabel} onPress={onSecondaryAction} secondary />}
     </View>
   );
@@ -2364,6 +2626,11 @@ function quickReadAudioExtension(uri: string | null): 'm4a' | 'mp4' | 'webm' | '
 }
 
 const styles = StyleSheet.create({
+  // Wraps whichever of this component's mutually-exclusive screen branches is
+  // currently mounted, so `screenSnapshotRootRef` always points at "the real
+  // screen on screen right now" for SolariTransitionOverlay to snapshot —
+  // see screen-snapshot-root.ts.
+  screenSnapshotRoot: { flex: 1 },
   experienceGrid: { gap: spacing.xxl },
   experienceGridWide: { alignItems: 'flex-start', flexDirection: 'row', gap: spacing.xxxl },
   primaryColumn: { flex: 1, gap: spacing.xxl, minWidth: 0 },
@@ -2371,6 +2638,11 @@ const styles = StyleSheet.create({
   flowColumnStacked: { width: '100%' },
   flowStack: { gap: spacing.md, width: '100%' },
   section: { gap: spacing.xl },
+  // With the floating idle dock gone from this screen, its content would
+  // otherwise cluster at the top with empty space below — fill:1 + a
+  // generous, evenly-distributed gap brings each element further down the
+  // screen instead, matching the enlarged PromptCard/DurationPicker/CTA above.
+  durationSection: { flex: 1, gap: spacing.xxl, justifyContent: 'space-around' },
   centerSection: { alignItems: 'center', gap: spacing.xl, justifyContent: 'center', paddingVertical: spacing.xxxl },
   eyebrow: { color: colors.coral, ...typography.eyebrow },
   heroTitle: { color: colors.inkStrong, fontFamily: typography.displayFamily, letterSpacing: -1, ...typography.displayLarge },
@@ -2386,18 +2658,12 @@ const styles = StyleSheet.create({
   retainedFileBack: { backgroundColor: colors.surfaceMuted, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, height: 74, left: spacing.md, position: 'absolute', right: spacing.md, top: 0, transform: [{ rotate: '-1.5deg' }] },
   retainedFileFront: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, gap: spacing.md, padding: spacing.lg },
   retainedFileKicker: { color: colors.coral, ...typography.eyebrow },
-  countdownNumber: { color: colors.coral, fontFamily: typography.displayFamily, fontSize: 138, fontWeight: '700', lineHeight: 150 },
-  countdownNumberStatic: { opacity: 0.9 },
   centerPrompt: { color: colors.muted, fontFamily: typography.displayFamily, fontSize: 21, lineHeight: 29, maxWidth: 560, textAlign: 'center' },
-  liveDot: { backgroundColor: colors.coral, borderRadius: radii.pill, height: 16, width: 16 },
-  timer: { color: colors.inkStrong, fontFamily: typography.displayFamily, fontSize: 78, fontWeight: '700', letterSpacing: -1 },
-  timerTarget: { color: colors.muted, fontSize: 12, fontWeight: '900', letterSpacing: 2 },
   completionHeaderRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   completionCloseButton: { alignItems: 'center', borderRadius: radii.pill, justifyContent: 'center', minHeight: 48, minWidth: 48 },
   completionCloseText: { color: colors.ink, fontSize: 34, fontWeight: '300', lineHeight: 38 },
   completionBody: { color: colors.muted, ...typography.body },
   completionMeta: { color: colors.muted, fontSize: 13 },
-  challengeMetadata: { color: colors.muted, fontSize: 14, letterSpacing: 0.4, textAlign: 'center' },
   actionStack: { gap: spacing.md },
   deleteConfirmation: { backgroundColor: colors.dangerSoft, borderRadius: radii.md, gap: spacing.md, padding: spacing.lg },
   deleteConfirmationTitle: { color: colors.inkStrong, ...typography.title },

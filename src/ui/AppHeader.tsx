@@ -1,16 +1,18 @@
+import { forwardRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { SettingsIcon } from './SettingsIcon';
 import { colors, minimumTouchTarget, spacing, typography } from './theme';
 
-export function AppHeader({
-  onBack,
-  onSettings,
-  settingsHidden = false,
-}: {
+export const AppHeader = forwardRef<View, {
   onBack?: () => void;
   onSettings?: () => void;
   settingsHidden?: boolean;
-}) {
+}>(function AppHeader({
+  onBack,
+  onSettings,
+  settingsHidden = false,
+}, settingsButtonRef) {
   return (
     <View accessibilityRole="header" style={styles.header}>
       {onBack ? (
@@ -33,15 +35,16 @@ export function AppHeader({
           accessibilityLabel="Settings"
           accessibilityRole="button"
           onPress={onSettings}
+          ref={settingsButtonRef}
           style={({ pressed }) => [styles.settings, pressed && styles.pressed]}>
-          <Text maxFontSizeMultiplier={1.4} style={styles.settingsText}>Settings</Text>
+          <SettingsIcon />
         </Pressable>
       ) : (
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.futureActionSlot} />
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   header: { alignItems: 'center', flexDirection: 'row', minHeight: minimumTouchTarget, position: 'relative' },
@@ -51,7 +54,6 @@ const styles = StyleSheet.create({
   backArrow: { color: colors.ink, fontSize: 32, lineHeight: 34 },
   backText: { color: colors.ink, ...typography.label },
   futureActionSlot: { marginLeft: 'auto', minHeight: minimumTouchTarget, width: minimumTouchTarget },
-  settings: { alignItems: 'center', justifyContent: 'center', marginLeft: 'auto', minHeight: minimumTouchTarget, minWidth: 84 },
-  settingsText: { color: colors.ink, ...typography.label },
+  settings: { alignItems: 'center', justifyContent: 'center', marginLeft: 'auto', minHeight: minimumTouchTarget, minWidth: minimumTouchTarget },
   pressed: { opacity: 0.62 },
 });

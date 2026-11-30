@@ -13,7 +13,10 @@ export const FREE_SAVED_DROP_LIMIT = 3;
 
 export type SavedDrop = LocalCompletedTake & {
   savedDropId: string;
+  takeTwoBaselineClientAttemptId?: string;
 };
+
+export type SavedDropInventoryEntry = { drop: SavedDrop; audioAvailable: boolean };
 
 type FileExists = (uri: string) => boolean | Promise<boolean>;
 type RecordingUriResolver = (fileName: string) => string;
@@ -61,20 +64,18 @@ function persistedRecordingUri(uri: string) {
   return fileNameFromStoredUri(uri);
 }
 
-async function hydrateDrop(
-  drop: SavedDrop,
-  fileExists: FileExists,
-  resolveRecordingUri: RecordingUriResolver,
-) {
+function resolveDropUri(drop: SavedDrop, resolveRecordingUri: RecordingUriResolver): SavedDrop | null {
   const resolvedUri = drop.localUri.startsWith('blob:')
     ? drop.localUri
     : fileNameFromStoredUri(drop.localUri)
       ? resolveRecordingUri(fileNameFromStoredUri(drop.localUri) as string)
       : null;
-  if (!resolvedUri || !(await Promise.resolve(fileExists(resolvedUri)))) {
-    return null;
-  }
-  return { ...drop, localUri: resolvedUri };
+  return resolvedUri ? { ...drop, localUri: resolvedUri } : null;
+}
+
+async function hydrateDrop(drop: SavedDrop, fileExists: FileExists, resolveRecordingUri: RecordingUriResolver) {
+  const resolved = resolveDropUri(drop, resolveRecordingUri);
+  return resolved && await Promise.resolve(fileExists(resolved.localUri)) ? resolved : null;
 }
 
 export class SavedDropLimitError extends Error {
@@ -115,6 +116,8 @@ function isSavedDrop(value: unknown): value is SavedDrop {
     typeof drop.localUri === 'string' &&
     typeof drop.topicId === 'string' &&
     typeof drop.prompt === 'string' &&
+    (drop.takeTwoBaselineClientAttemptId === undefined ||
+      (typeof drop.takeTwoBaselineClientAttemptId === 'string' && drop.takeTwoBaselineClientAttemptId.length > 0 && drop.takeTwoBaselineClientAttemptId !== drop.clientAttemptId)) &&
     (drop.category === undefined || typeof drop.category === 'string') &&
     (drop.selectedDurationSeconds === 30 || drop.selectedDurationSeconds === 60 || drop.selectedDurationSeconds === 90) &&
     typeof drop.completedDurationSeconds === 'number' &&
@@ -140,20 +143,51 @@ function sameDrop(left: SavedDrop, right: SavedDrop) {
     left.quickReadIdempotencyKey === right.quickReadIdempotencyKey &&
     left.selectedDurationSeconds === right.selectedDurationSeconds &&
     left.completedDurationSeconds === right.completedDurationSeconds &&
-    left.topicId === right.topicId
+    left.topicId === right.topicId &&
+    left.takeTwoBaselineClientAttemptId === right.takeTwoBaselineClientAttemptId
   );
+}
+
+export function linkTakeTwoSavedDrop(baseline: SavedDrop, followUp: SavedDrop): SavedDrop | null {
+  if (
+    baseline.ownerId !== followUp.ownerId ||
+    baseline.prompt !== followUp.prompt ||
+    baseline.selectedDurationSeconds !== followUp.selectedDurationSeconds ||
+    baseline.clientAttemptId === followUp.clientAttemptId
+  ) return null;
+  return { ...followUp, takeTwoBaselineClientAttemptId: baseline.clientAttemptId };
+}
+
+export function getSavedTakeTwoPair(drops: SavedDrop[], selectedId: string): [SavedDrop, SavedDrop] | null {
+  const selected = drops.find((drop) => drop.savedDropId === selectedId);
+  if (!selected) return null;
+  const matches = (first: SavedDrop, second: SavedDrop) =>
+    first.ownerId === second.ownerId &&
+    first.prompt === second.prompt &&
+    first.selectedDurationSeconds === second.selectedDurationSeconds &&
+    first.clientAttemptId === second.takeTwoBaselineClientAttemptId;
+  if (selected.takeTwoBaselineClientAttemptId) {
+    const baseline = drops.find((drop) => matches(drop, selected));
+    return baseline ? [baseline, selected] : null;
+  }
+  const followUp = drops.find((drop) => matches(selected, drop));
+  return followUp ? [selected, followUp] : null;
 }
 
 async function readAll(
   fileExists: FileExists | undefined,
   resolveRecordingUri: RecordingUriResolver = defaultRecordingUriResolver,
-): Promise<SavedDrop[]> {
+): Promise<{ available: SavedDrop[]; inventory: SavedDropInventoryEntry[]; stored: SavedDrop[] }> {
   const stored = parseSavedDrops(await AsyncStorage.getItem(SAVED_DROPS_KEY));
   const owners = new Map<string, SavedDrop[]>();
   const normalizedStored: SavedDrop[] = [];
   const available: SavedDrop[] = [];
+  const inventory: SavedDropInventoryEntry[] = [];
   for (const drop of stored) {
-    const hydrated = await hydrateDrop(drop, fileExists ?? localCompletedTakeFileExists, resolveRecordingUri);
+    const resolved = resolveDropUri(drop, resolveRecordingUri);
+    const hydrated = resolved && await Promise.resolve((fileExists ?? localCompletedTakeFileExists)(resolved.localUri))
+      ? resolved : null;
+    if (resolved) inventory.push({ drop: resolved, audioAvailable: Boolean(hydrated) });
     if (!hydrated) {
       normalizedStored.push(drop);
       const ownerDrops = owners.get(drop.ownerId) ?? [];
@@ -184,11 +218,17 @@ async function readAll(
       ownerDrops.push(migrated);
       owners.set(migrated.ownerId, ownerDrops);
       available.push(migrated);
+      inventory.push({ drop: migrated, audioAvailable: true });
+      normalizedStored.push(persistDropForStorage(migrated));
       await AsyncStorage.setItem(SAVED_DROPS_KEY, JSON.stringify([...owners.values()].flat().map(persistDropForStorage)));
     }
   }
 
-  return available.sort(newestFirst);
+  return {
+    available: available.sort(newestFirst),
+    inventory: inventory.sort((left, right) => newestFirst(left.drop, right.drop)),
+    stored: normalizedStored,
+  };
 }
 
 async function parseLegacyTake(
@@ -233,7 +273,15 @@ export async function getSavedDrops(
   if (!ownerId) {
     return [];
   }
-  return (await readAll(options.fileExists, options.resolveRecordingUri)).filter((drop) => drop.ownerId === ownerId);
+  return (await readAll(options.fileExists, options.resolveRecordingUri)).available.filter((drop) => drop.ownerId === ownerId);
+}
+
+export async function getSavedDropInventory(
+  ownerId: string | null,
+  options: { fileExists?: FileExists; resolveRecordingUri?: RecordingUriResolver } = {},
+): Promise<SavedDropInventoryEntry[]> {
+  if (!ownerId) return [];
+  return (await readAll(options.fileExists, options.resolveRecordingUri)).inventory.filter(({ drop }) => drop.ownerId === ownerId);
 }
 
 function persistDropForStorage(drop: SavedDrop): SavedDrop {
@@ -254,9 +302,9 @@ export async function saveAndVerifySavedDrop(
     throw new Error('The completed recording path is not a supported local audio file.');
   }
 
-  const stored = await readAll(fileExists, options.resolveRecordingUri);
+  const { available, stored } = await readAll(fileExists, options.resolveRecordingUri);
   const existingIndex = stored.findIndex((item) => item.savedDropId === drop.savedDropId && item.ownerId === drop.ownerId);
-  const ownerCount = stored.filter((item) => item.ownerId === drop.ownerId).length;
+  const ownerCount = available.filter((item) => item.ownerId === drop.ownerId).length;
   const limit = options.limit ?? FREE_SAVED_DROP_LIMIT;
   if (existingIndex < 0 && !options.plus && ownerCount >= limit) {
     throw new SavedDropLimitError(limit);

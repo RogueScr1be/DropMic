@@ -31,11 +31,12 @@ export function shapeQuickReadResponse(
   evidence?: QuickReadRubricEvidence | null,
   plusEligible = false,
 ) {
+  const { rubricEvidence: _untrustedEvidence, ...publicResult } = result;
   if (contract === DROPMIC_RESULT_CONTRACT_VERSION) {
-    const detailedResult = evidence && plusEligible ? { ...result, rubricEvidence: evidence } : result;
+    const detailedResult = evidence && plusEligible ? { ...publicResult, rubricEvidence: evidence } : publicResult;
     return { status: 'completed' as const, result: detailedResult };
   }
-  if (contract === 'dropmic-rubric-v1') return { status: 'completed' as const, result };
+  if (contract === 'dropmic-rubric-v1') return { status: 'completed' as const, result: publicResult };
   if (result.taskMet === false) return { status: 'failed' as const, error: 'task_not_met' as const };
   return {
     status: 'completed' as const,
@@ -77,11 +78,10 @@ const criteriaProperties = Object.fromEntries(RUBRIC_CRITERION_IDS.map((id) => [
   additionalProperties: false,
   properties: {
     score: { type: 'integer', enum: [-1, 0, 1, 2], description: '-1 means unscorable; never convert it to zero.' },
-    evidence: { type: 'string', minLength: 1, maxLength: 180, description: 'One exact, contiguous excerpt from the supplied transcript that identifies the relevant scope. For an absence, cite the nearest relevant scope and explain what is missing.' },
-    rationale: { type: 'string', minLength: 1, maxLength: 240, description: 'One concise, direct-address explanation tied to the criterion anchor. Do not quote transcript text.' },
-    reasonCode: { type: 'string', enum: RUBRIC_ANCHORS[id].reasons },
+    evidence: { type: 'string', minLength: 0, maxLength: 180, description: 'If available, one exact, contiguous excerpt uniquely identifying one span of the supplied transcript. If words repeat, include adjacent transcript words to identify one span. Use an empty string when no exact unique excerpt is available; never combine nonadjacent words or fabricate a quote.' },
+    rationale: { type: 'string', minLength: 1, maxLength: 240, description: 'One direct-address explanation tied to the criterion anchor, at most 28 words and 240 characters. Do not quote transcript text.' },
   },
-  required: ['score', 'evidence', 'rationale', 'reasonCode'],
+  required: ['score', 'evidence', 'rationale'],
 }])) as Record<RubricCriterionId, unknown>;
 
 export const quickReadResultSchema = {
@@ -100,6 +100,42 @@ export const quickReadResultSchema = {
 
 function wordCount(value: string) {
   return value.trim() ? value.trim().split(/\s+/u).length : 0;
+}
+
+function transcriptWords(value: string) {
+  return Array.from(value.matchAll(/[\p{L}\p{N}]+(?:['\u2019][\p{L}\p{N}]+)*/gu), (match) => ({
+    text: match[0].replace(/\u2019/gu, "'").toLowerCase(),
+    start: match.index!,
+    end: match.index! + match[0].length,
+  }));
+}
+
+type EvidenceSubreason = 'non_text' | 'empty' | 'overlong' | 'unmatched' | 'ambiguous';
+type EvidenceResolution = { span: string; subreason?: never } | { span: null; subreason: EvidenceSubreason };
+
+function resolveTranscriptEvidence(value: unknown, transcript: string): EvidenceResolution {
+  if (typeof value !== 'string') return { span: null, subreason: 'non_text' };
+  if (!value.trim()) return { span: null, subreason: 'empty' };
+  if (value.length > 180) return { span: null, subreason: 'overlong' };
+  const quoted = transcriptWords(value);
+  const spoken = transcriptWords(transcript);
+  if (!quoted.length) return { span: null, subreason: 'empty' };
+  if (quoted.length > spoken.length) return { span: null, subreason: 'unmatched' };
+  let matchedSpan: string | null = null;
+  let overlongMatch = false;
+  for (let start = 0; start <= spoken.length - quoted.length; start += 1) {
+    if (quoted.every((word, offset) => word.text === spoken[start + offset].text)) {
+      const exactSpan = transcript.slice(spoken[start].start, spoken[start + quoted.length - 1].end);
+      if (exactSpan.length > 180) {
+        overlongMatch = true;
+        continue;
+      }
+      if (matchedSpan !== null) return { span: null, subreason: 'ambiguous' };
+      matchedSpan = exactSpan;
+    }
+  }
+  if (matchedSpan !== null) return { span: matchedSpan };
+  return { span: null, subreason: overlongMatch ? 'overlong' : 'unmatched' };
 }
 
 function isDimensionScore(value: unknown): value is number {
@@ -176,16 +212,20 @@ export function parseQuickReadResult(value: unknown): QuickReadResult | null {
 
 type FeedbackDiagnosticField = 'response' | 'output' | RubricCriterionId;
 type FeedbackDiagnosticReason = 'invalid_shape' | 'invalid_json' | 'missing_field' | 'unexpected_field' | 'invalid_type' | 'out_of_range' | 'invalid_enum' | 'invalid_evidence' | 'invalid_text' | 'unscorable';
+type EvidenceDiagnostic = { field: RubricCriterionId; reason: 'invalid_evidence'; subreason: EvidenceSubreason };
+type FeedbackDiagnostic =
+  | { field: FeedbackDiagnosticField; reason: Exclude<FeedbackDiagnosticReason, 'invalid_evidence'> }
+  | EvidenceDiagnostic;
 
 export type FeedbackResponseParseResult =
-  | { ok: true; result: QuickReadResult; evidence: QuickReadRubricEvidence }
-  | { ok: false; code: 'invalid_model_response_shape' | 'invalid_model_json' | 'invalid_model_schema' | 'unscorable_evaluation'; diagnostics: { field: FeedbackDiagnosticField; reason: FeedbackDiagnosticReason } };
+  | { ok: true; result: QuickReadResult; evidence: QuickReadRubricEvidence | null; evidenceDiagnostics: EvidenceDiagnostic[] }
+  | { ok: false; code: 'invalid_model_response_shape' | 'invalid_model_json' | 'invalid_model_schema' | 'unscorable_evaluation'; diagnostics: FeedbackDiagnostic };
 
 type ChatCompletionPayload = {
   choices?: Array<{ message?: { content?: unknown; refusal?: unknown } }>;
 };
 
-function schemaDiagnostic(value: unknown, transcript: string): { field: FeedbackDiagnosticField; reason: FeedbackDiagnosticReason } | null {
+function schemaDiagnostic(value: unknown): FeedbackDiagnostic | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return { field: 'output', reason: 'invalid_shape' };
   const output = value as Record<string, unknown>;
   if (Object.keys(output).some((key) => key !== 'criteria')) return { field: 'output', reason: 'unexpected_field' };
@@ -198,13 +238,10 @@ function schemaDiagnostic(value: unknown, transcript: string): { field: Feedback
     if (candidate === undefined) return { field: id, reason: 'missing_field' };
     if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return { field: id, reason: 'invalid_shape' };
     const judgment = candidate as Record<string, unknown>;
-    if (Object.keys(judgment).some((key) => !['score', 'evidence', 'rationale', 'reasonCode'].includes(key))) return { field: id, reason: 'unexpected_field' };
+    if (Object.keys(judgment).some((key) => !['score', 'evidence', 'rationale'].includes(key))) return { field: id, reason: 'unexpected_field' };
     if (!Number.isInteger(judgment.score) || ![-1, 0, 1, 2].includes(judgment.score as number)) return { field: id, reason: 'invalid_type' };
     if (judgment.score === -1) return { field: id, reason: 'unscorable' };
-    if (typeof judgment.evidence !== 'string' || !judgment.evidence.trim() || judgment.evidence.length > 180 || !transcript.includes(judgment.evidence)) return { field: id, reason: 'invalid_evidence' };
     if (typeof judgment.rationale !== 'string' || !judgment.rationale.trim() || judgment.rationale.length > 240 || wordCount(judgment.rationale) > 28) return { field: id, reason: 'invalid_text' };
-    if (!(RUBRIC_ANCHORS[id].reasons as readonly string[]).includes(String(judgment.reasonCode))) return { field: id, reason: 'invalid_enum' };
-    if ((judgment.score === 2) !== (judgment.reasonCode === 'none')) return { field: id, reason: 'invalid_enum' };
   }
   return null;
 }
@@ -221,7 +258,7 @@ export function parseFeedbackResponse(payload: unknown, transcript: string): Fee
   } catch {
     return { ok: false, code: 'invalid_model_json', diagnostics: { field: 'response', reason: 'invalid_json' } };
   }
-  const diagnostic = schemaDiagnostic(parsed, transcript);
+  const diagnostic = schemaDiagnostic(parsed);
   if (diagnostic) {
     return {
       ok: false,
@@ -229,8 +266,19 @@ export function parseFeedbackResponse(payload: unknown, transcript: string): Fee
       diagnostics: diagnostic,
     };
   }
-  const raw = parsed as { criteria: Record<RubricCriterionId, { score: 0 | 1 | 2; evidence: string; rationale: string; reasonCode: string }> };
-  const assessment = raw.criteria as RubricAssessment;
+  const raw = parsed as { criteria: Record<RubricCriterionId, { score: 0 | 1 | 2; evidence?: unknown; rationale: string }> };
+  const resolvedEvidence = Object.fromEntries(RUBRIC_CRITERION_IDS.map((id) => [
+    id, resolveTranscriptEvidence(raw.criteria[id].evidence, transcript),
+  ])) as Record<RubricCriterionId, EvidenceResolution>;
+  const evidenceDiagnostics: EvidenceDiagnostic[] = RUBRIC_CRITERION_IDS.flatMap((id) => {
+    const resolved = resolvedEvidence[id];
+    return resolved.span === null ? [{ field: id, reason: 'invalid_evidence', subreason: resolved.subreason }] : [];
+  });
+  const assessment = Object.fromEntries(RUBRIC_CRITERION_IDS.map((id) => [id, {
+    ...raw.criteria[id],
+    evidence: resolvedEvidence[id].span ?? '',
+    reasonCode: RUBRIC_ANCHORS[id].reasons[raw.criteria[id].score],
+  }])) as RubricAssessment;
   const summary = summarizeRubric(assessment);
   if (summary.totalPoints === 0) {
     return { ok: false, code: 'unscorable_evaluation', diagnostics: { field: 'output', reason: 'unscorable' } };
@@ -251,10 +299,13 @@ export function parseFeedbackResponse(payload: unknown, transcript: string): Fee
       rubricScores: summary.rubricScores,
       taskMet: summary.taskMet,
     },
-    evidence: Object.fromEntries(RUBRIC_CRITERION_IDS.map((id) => [id, {
-      excerpt: raw.criteria[id].evidence,
-      rationale: raw.criteria[id].rationale,
-      reasonCode: raw.criteria[id].reasonCode,
-    }])) as QuickReadRubricEvidence,
+    evidence: evidenceDiagnostics.length === 0
+      ? Object.fromEntries(RUBRIC_CRITERION_IDS.map((id) => [id, {
+        excerpt: assessment[id].evidence,
+        rationale: raw.criteria[id].rationale,
+        reasonCode: assessment[id].reasonCode,
+      }])) as QuickReadRubricEvidence
+      : null,
+    evidenceDiagnostics,
   };
 }

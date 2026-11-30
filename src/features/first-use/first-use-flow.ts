@@ -1,7 +1,9 @@
+import type { DockMode } from '@/features/recording/MorphingDropDock';
 import type { RecordingState } from '@/features/recording/recording-machine';
 
 export type FirstUsePhase =
   | 'splash'
+  | 'welcome'
   | 'age_gate'
   | 'topic_reveal'
   | 'duration_selection'
@@ -12,7 +14,11 @@ export type FirstUsePhase =
 export const SPLASH_DURATION_MS = 900;
 export const PREPARATION_COUNTDOWN_MS = 1_800;
 
-export function firstScreenAfterSplash(ageGateAccepted: boolean) : FirstUsePhase {
+/** The Welcome hero is a one-time, first-launch screen — shown once, like the age gate, never again once `welcomeSeen` is true. */
+export function firstScreenAfterSplash(ageGateAccepted: boolean, welcomeSeen: boolean): FirstUsePhase {
+  if (!welcomeSeen) {
+    return 'welcome';
+  }
   return ageGateAccepted ? 'topic_reveal' : 'age_gate';
 }
 
@@ -35,6 +41,28 @@ export function phaseForRecordingState(state: RecordingState): FirstUsePhase | n
   }
   if (state === 'completed') {
     return 'completion';
+  }
+  return null;
+}
+
+/**
+ * Maps the already-derived display phase to a `MorphingDropDock` mode — reusing this
+ * file's own `phaseForRecordingState`/`FirstUsePhase` derivation rather than deriving
+ * dock state independently. `null` means the dock isn't shown on that phase at all
+ * (age gate, topic reveal, duration selection, countdown, Welcome, interrupted,
+ * error): those screens either have their own full-screen flow or aren't part of
+ * the recording→review progression the dock represents. Duration selection already
+ * has its own full-width "Let's Go!" button for the same action, so the floating
+ * circular trigger there was pure duplication — `DockMode`'s `'idle'` value is
+ * unreachable from here now, but stays on the type for MorphingDropDock's own
+ * general-purpose contract (and its own tests covering all three modes).
+ */
+export function dockModeForPhase(phase: FirstUsePhase | 'interrupted' | 'error'): DockMode | null {
+  if (phase === 'recording') {
+    return 'recording';
+  }
+  if (phase === 'completion') {
+    return 'review';
   }
   return null;
 }

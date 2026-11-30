@@ -10,6 +10,8 @@ export const colors = {
   border: '#DDD4C5',
   coral: '#E86F61',
   coralSoft: '#F7C8BE',
+  brightBlue: '#1E78FF',
+  flow: '#E4572E',
   success: '#205C3B',
   successSoft: '#BFE3C0',
   danger: '#A73535',

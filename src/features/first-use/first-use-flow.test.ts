@@ -2,6 +2,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 import {
   createCompletionGate,
+  dockModeForPhase,
   firstScreenAfterSplash,
   formatCountdownNumber,
   formatSpeakingTime,
@@ -31,9 +32,30 @@ describe('first-use flow', () => {
     expect(phaseForRecordingState('idle')).toBeNull();
   });
 
-  it('requires only the age gate before the prompt on first use', () => {
-    expect(firstScreenAfterSplash(false)).toBe('age_gate');
-    expect(firstScreenAfterSplash(true)).toBe('topic_reveal');
+  it('shows the Welcome hero before anything else when it has not been seen yet, regardless of the age gate', () => {
+    expect(firstScreenAfterSplash(false, false)).toBe('welcome');
+    expect(firstScreenAfterSplash(true, false)).toBe('welcome');
+  });
+
+  it('maps the dock to recording/review only on the phases the dock actually represents', () => {
+    expect(dockModeForPhase('recording')).toBe('recording');
+    expect(dockModeForPhase('completion')).toBe('review');
+  });
+
+  it('hides the dock on every other phase, including duration selection (it has its own full-width "Let\'s Go!" button instead)', () => {
+    expect(dockModeForPhase('splash')).toBeNull();
+    expect(dockModeForPhase('welcome')).toBeNull();
+    expect(dockModeForPhase('age_gate')).toBeNull();
+    expect(dockModeForPhase('topic_reveal')).toBeNull();
+    expect(dockModeForPhase('duration_selection')).toBeNull();
+    expect(dockModeForPhase('countdown')).toBeNull();
+    expect(dockModeForPhase('interrupted')).toBeNull();
+    expect(dockModeForPhase('error')).toBeNull();
+  });
+
+  it('requires only the age gate before the prompt once Welcome has been seen', () => {
+    expect(firstScreenAfterSplash(false, true)).toBe('age_gate');
+    expect(firstScreenAfterSplash(true, true)).toBe('topic_reveal');
   });
 
   it('fires the Solari completion callback once', () => {

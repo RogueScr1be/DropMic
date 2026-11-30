@@ -217,7 +217,10 @@ async function analyzeTranscript(transcript: string, context: QuickReadScoringCo
     });
     throw new ProviderAdapterError(parsed.code, false);
   }
-  return { result: parsed.result, evidence: parsed.evidence };
+  if (parsed.evidenceDiagnostics.length > 0) {
+    console.warn('feedback_evidence_unavailable', parsed.evidenceDiagnostics[0]);
+  }
+  return { result: parsed.result, ...(parsed.evidence ? { evidence: parsed.evidence } : {}) };
 }
 
 function countWords(transcript: string) {
@@ -510,13 +513,11 @@ async function processRun(
       const context = await getScoringContext(admin, attempt);
       const analysis = await feedbackAdapter.analyze(transcript, context);
       const result = analysis.result;
-      if (analysis.evidence) {
-        const { error: evidenceWriteError } = await admin.from('analysis_transcripts')
-          .update({ rubric_evidence: analysis.evidence })
-          .eq('run_id', run.id)
-          .eq('owner_id', ownerId);
-        if (evidenceWriteError) throw new LifecycleError('transcript_write_failed');
-      }
+      const { error: evidenceWriteError } = await admin.from('analysis_transcripts')
+        .update({ rubric_evidence: analysis.evidence ?? null })
+        .eq('run_id', run.id)
+        .eq('owner_id', ownerId);
+      if (evidenceWriteError) throw new LifecycleError('transcript_write_failed');
       const wordCount = countWords(transcript);
       const { error: resultWriteError } = await admin.from('analysis_results').upsert({
         run_id: run.id,

@@ -1,0 +1,112 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { Animated, Easing, StyleSheet, View, useWindowDimensions } from 'react-native';
+
+import { colors } from '@/ui/theme';
+import { useReducedMotion } from '@/features/first-use/use-reduced-motion';
+
+/**
+ * A floating bottom dock that morphs its own width/corner-radius between a small
+ * circular idle shape, a wide recording tray, and a full-width review bar — never
+ * unmounting, so the eye never has to find a new control in a new place. Ported from
+ * a Reanimated design to this codebase's own classic-`Animated` convention, same as
+ * SolariTransitionOverlay.
+ *
+ * This component owns ONLY the morph (width/radius) animation and the anchored
+ * container — it renders no buttons, handlers, or metering of its own. Each mode's
+ * actual content is supplied by the caller via `idleContent`/`recordingContent`/
+ * `reviewContent`, so a real integration can place its own existing, already-tested
+ * controls (and keep its own recording machine, metering, and handlers fully
+ * authoritative) inside the morphing shape, rather than this component re-inventing
+ * a simplified version of them.
+ *
+ * `DockMode` is a small, standalone presentational vocabulary — it is NOT
+ * `RecordingState` from `recording-machine.ts`. A real integration maps
+ * `'idle'`/`'recording'` from the existing derived first-use phase directly, and
+ * `'review'` from the completion phase; see `dockModeForPhase` in the caller.
+ */
+
+export type DockMode = 'idle' | 'recording' | 'review';
+
+const DOCK_MORPH_DURATION_MS = 280;
+const DOCK_IDLE_WIDTH = 72;
+const DOCK_IDLE_RADIUS = 36;
+const DOCK_EXPANDED_RADIUS = 24;
+const DOCK_HEIGHT = 72;
+const DOCK_HORIZONTAL_MARGIN = 16;
+const DOCK_BOTTOM_OFFSET = 28;
+
+/**
+ * Total vertical space, measured up from the screen's bottom edge, the
+ * floating dock can occupy — this component is rendered as an
+ * absolutely-positioned sibling outside any scroll view, so any screen
+ * whose own content can reach the bottom of the viewport (e.g. the
+ * completion screen's ShareCard) needs to reserve at least this much
+ * bottom padding itself, or the dock will visually sit on top of it.
+ */
+export const DOCK_FOOTPRINT_HEIGHT = DOCK_HEIGHT + DOCK_BOTTOM_OFFSET;
+
+/** The dock's target width for a given mode and screen width — a pure function so the morph math is testable without rendering. */
+export function dockWidthForMode(mode: DockMode, screenWidth: number): number {
+  return mode === 'idle' ? DOCK_IDLE_WIDTH : screenWidth - DOCK_HORIZONTAL_MARGIN * 2;
+}
+
+export function dockRadiusForMode(mode: DockMode): number {
+  return mode === 'idle' ? DOCK_IDLE_RADIUS : DOCK_EXPANDED_RADIUS;
+}
+
+export type MorphingDropDockProps = {
+  mode: DockMode;
+  idleContent?: ReactNode;
+  recordingContent?: ReactNode;
+  reviewContent?: ReactNode;
+  /** Pass the caller's own already-threaded `reducedMotion` value when it has one (every caller in this app does) — omit to self-derive. */
+  reducedMotionOverride?: boolean;
+};
+
+export function MorphingDropDock({ mode, idleContent, recordingContent, reviewContent, reducedMotionOverride }: MorphingDropDockProps) {
+  const selfDerivedReducedMotion = useReducedMotion();
+  const reducedMotion = reducedMotionOverride ?? selfDerivedReducedMotion;
+  const { width: screenWidth } = useWindowDimensions();
+  const [dockWidth] = useState(() => new Animated.Value(dockWidthForMode(mode, screenWidth)));
+  const [dockRadius] = useState(() => new Animated.Value(dockRadiusForMode(mode)));
+
+  useEffect(() => {
+    const duration = reducedMotion ? 0 : DOCK_MORPH_DURATION_MS;
+    const easing = Easing.out(Easing.cubic);
+    Animated.parallel([
+      Animated.timing(dockWidth, { duration, easing, toValue: dockWidthForMode(mode, screenWidth), useNativeDriver: false }),
+      Animated.timing(dockRadius, { duration, easing, toValue: dockRadiusForMode(mode), useNativeDriver: false }),
+    ]).start();
+    // width/borderRadius can't use the native driver, so this intentionally omits
+    // useNativeDriver: true — layout-affecting properties never support it.
+  }, [dockWidth, dockRadius, mode, reducedMotion, screenWidth]);
+
+  return (
+    <View pointerEvents="box-none" style={styles.anchor}>
+      <Animated.View style={[styles.dock, { borderRadius: dockRadius, width: dockWidth }]}>
+        {mode === 'idle' && idleContent}
+        {mode === 'recording' && recordingContent}
+        {mode === 'review' && reviewContent}
+      </Animated.View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  anchor: {
+    alignItems: 'center',
+    bottom: DOCK_BOTTOM_OFFSET,
+    left: 0,
+    position: 'absolute',
+    right: 0,
+  },
+  dock: {
+    // The app's own dark navy/board pair, reused here rather than an invented dark gray.
+    backgroundColor: colors.board,
+    borderColor: colors.boardRail,
+    borderWidth: 1,
+    height: DOCK_HEIGHT,
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+});

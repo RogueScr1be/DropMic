@@ -1,6 +1,6 @@
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { setAudioModeAsync } from 'expo-audio';
 
 import {
@@ -58,8 +58,8 @@ jest.mock('expo-file-system', () => ({
   Paths: { document: 'file:///documents' },
 }));
 
-function Harness({ expose }: { expose: (api: ReturnType<typeof useLocalAudioRecorder>) => void }) {
-  const api = useLocalAudioRecorder();
+function Harness({ expose, focused = true }: { expose: (api: ReturnType<typeof useLocalAudioRecorder>) => void; focused?: boolean }) {
+  const api = useLocalAudioRecorder(focused);
   expose(api);
   return null;
 }
@@ -364,5 +364,54 @@ describe('useLocalAudioRecorder', () => {
     });
 
     expect(mockDeleteFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a real sample only during focused foreground recording, clearing it on pause, blur, and background', async () => {
+    const { useAudioRecorder, useAudioRecorderState } = jest.requireMock<typeof import('expo-audio')>('expo-audio');
+    const metering = { isRecording: true, mediaServicesDidReset: false, metering: -18.5 };
+    const meteringMock = useAudioRecorderState as jest.Mock;
+    meteringMock.mockReturnValue(metering);
+    let onAppStateChange: ((state: 'active' | 'background' | 'inactive') => void) | undefined;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+      onAppStateChange = listener as typeof onAppStateChange;
+      return { remove: jest.fn() };
+    });
+    let api!: ReturnType<typeof useLocalAudioRecorder>;
+    let renderer!: ReturnType<typeof create>;
+    await act(async () => {
+      renderer = create(<Harness expose={(nextApi) => { api = nextApi; }} />);
+    });
+    act(() => { onAppStateChange?.('active'); });
+
+    expect(useAudioRecorder).toHaveBeenCalledWith(
+      expect.objectContaining({ isMeteringEnabled: true }),
+      expect.any(Function),
+    );
+    expect(api.displayMetering).toBeNull();
+    await act(async () => { await api.prepare(); await api.start(); });
+    expect(api.displayMetering).toBe(-18.5);
+    act(() => { renderer.update(<Harness focused={false} expose={(nextApi) => { api = nextApi; }} />); });
+    expect(api.displayMetering).toBeNull();
+    act(() => { renderer.update(<Harness focused expose={(nextApi) => { api = nextApi; }} />); });
+    expect(api.displayMetering).toBe(-18.5);
+    await act(async () => { await api.pause(); });
+    expect(api.displayMetering).toBeNull();
+    await act(async () => { await api.resume(); });
+    expect(api.displayMetering).toBe(-18.5);
+    act(() => { onAppStateChange?.('background'); });
+    expect(api.displayMetering).toBeNull();
+    act(() => { onAppStateChange?.('active'); });
+    expect(api.displayMetering).toBeNull();
+    await act(async () => { await api.finalize(); });
+    expect(api.displayMetering).toBeNull();
+    meteringMock.mockReturnValue({ isRecording: false, mediaServicesDidReset: false });
+  });
+
+  it('never reports a fabricated level: no sample yet reads as null, not 0 or undefined', async () => {
+    let api!: ReturnType<typeof useLocalAudioRecorder>;
+    await act(async () => {
+      create(<Harness expose={(nextApi) => { api = nextApi; }} />);
+    });
+    expect(api.displayMetering).toBeNull();
   });
 });

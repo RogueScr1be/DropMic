@@ -17,6 +17,21 @@ export function getServerAttemptIdForTake(
   return binding?.clientAttemptId === clientAttemptId ? binding.serverAttemptId : null;
 }
 
+export function bindServerAttemptForSelectedTake(input: {
+  requestOwnerId: string;
+  currentOwnerId: string | null;
+  requestTakeId: string;
+  selectedTakeId: string | null;
+  serverAttemptId: string;
+}): ServerAttemptBinding | null {
+  if (
+    input.requestOwnerId !== input.currentOwnerId ||
+    input.requestTakeId !== input.selectedTakeId ||
+    !input.serverAttemptId
+  ) return null;
+  return { clientAttemptId: input.requestTakeId, serverAttemptId: input.serverAttemptId };
+}
+
 export type TakeIdentityLifecycle = {
   identity: TakeIdentity;
   status: 'pending' | 'consumed';

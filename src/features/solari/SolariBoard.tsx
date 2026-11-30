@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Animated, Platform, StyleSheet, Text, View } from 'react-native';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { Animated, AppState, Easing, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { createCompletionGate, shouldAnimateSolari } from '@/features/first-use/first-use-flow';
 import { colors, radii, spacing } from '@/ui/theme';
@@ -18,11 +18,26 @@ export const SOLARI_COLUMN_COUNT = 10;
 export const SOLARI_MAX_COLUMN_COUNT = 12;
 export const SOLARI_MIN_TILE_COUNT = SOLARI_ROW_COUNT * SOLARI_COLUMN_COUNT;
 export const SOLARI_MAX_TILE_COUNT = SOLARI_ROW_COUNT * SOLARI_MAX_COLUMN_COUNT;
-export const SOLARI_REVEAL_DURATION_MS = 980;
+/** One mechanical step: the top flap falls, then the bottom flap settles. Every tile steps on the same clock. */
+export const SOLARI_FLIP_DURATION_MS = 80;
+/** Each row starts one step after the row above it. */
+export const SOLARI_ROW_START_STEPS = 1;
+/** Each tile counts at least this many characters before landing; later columns count further. */
+export const SOLARI_MIN_TILE_STEPS = 3;
+const SOLARI_EXTRA_STEPS = 4;
+/** Characters a flap cycles through, in board order. */
+export const SOLARI_CHARACTER_ORDER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,?!\'-:';
 
-const SOLARI_SHUFFLE_INTERVAL_MS = 58;
-const SOLARI_HAPTIC_INTERVAL_MS = 125;
-const DECOY_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ?!';
+const revealedSolariIds = new Set<string>();
+
+/** A prompt already revealed in this app session (e.g. returning from duration selection) renders settled. Memory only. */
+export function hasRevealedSolari(revealId: string) {
+  return revealedSolariIds.has(revealId);
+}
+
+export function resetRevealedSolariForTests() {
+  revealedSolariIds.clear();
+}
 
 function splitLongWord(word: string, columnCount: number) {
   const chunks: string[] = [];
@@ -82,12 +97,52 @@ function chooseColumnCount(prompt: string) {
   return SOLARI_MAX_COLUMN_COUNT;
 }
 
-function randomDecoyCharacter(index: number) {
-  return DECOY_CHARACTERS[index % DECOY_CHARACTERS.length];
+/** Deterministic per-tile variation so the board lands unevenly, like a real mechanism. */
+function tileJitter(index: number) {
+  return ((index * 7) + 3) % SOLARI_EXTRA_STEPS;
 }
 
-function buildDecoyCharacters(total: number, offset: number) {
-  return Array.from({ length: total }, (_, index) => randomDecoyCharacter(index + offset));
+/** How many steps a tile spends counting before it lands. A tile that stays blank never moves. */
+export function solariTileSteps(character: string, row: number, column: number, index: number) {
+  if (character === '' || character === ' ') return 0;
+  return SOLARI_MIN_TILE_STEPS + column + tileJitter(index);
+}
+
+/** Step at which a tile starts counting. */
+export function solariTileStart(row: number) {
+  return row * SOLARI_ROW_START_STEPS;
+}
+
+/**
+ * The characters a tile shows, from blank to its final character, counting forward through
+ * SOLARI_CHARACTER_ORDER the way a split-flap drum does.
+ */
+export function solariFlipSequence(character: string, steps: number): string[] {
+  if (steps === 0) return [character === ' ' ? '' : character];
+  const order = SOLARI_CHARACTER_ORDER;
+  const position = order.indexOf(character);
+  const counted = Array.from({ length: steps - 1 }, (_, offset) => {
+    const from = position >= 0 ? position : order.length;
+    const index = (((from - (steps - 1) + offset) % order.length) + order.length) % order.length;
+    return order[index];
+  });
+  return ['', ...counted, character];
+}
+
+/** Steps until every tile on a grid has landed. */
+export function solariRevealSteps(rows: string[][]) {
+  return rows.reduce((longest, row, rowIndex) => Math.max(
+    longest,
+    ...row.map((character, column) => {
+      const steps = solariTileSteps(character, rowIndex, column, (rowIndex * row.length) + column);
+      return steps === 0 ? 0 : solariTileStart(rowIndex) + steps;
+    }),
+  ), 0);
+}
+
+/** Total arrival time for a grid. */
+export function solariRevealDuration(rows: string[][]) {
+  return solariRevealSteps(rows) * SOLARI_FLIP_DURATION_MS;
 }
 
 export function buildSolariGrid(prompt: string): string[][] {
@@ -121,108 +176,66 @@ export function SolariBoard({
 }: SolariBoardProps) {
   const playClack = useClackSound(true);
   const rows = useMemo(() => buildSolariGrid(prompt), [prompt]);
-  const characters = useMemo(() => rows.flat(), [rows]);
   const shouldAnimateReveal = shouldAnimateSolari(reducedMotion);
-  const [displayCharacters, setDisplayCharacters] = useState(() =>
-    shouldAnimateReveal ? buildDecoyCharacters(characters.length, 0) : characters,
-  );
-  const visibleCharacters = shouldAnimateReveal ? displayCharacters : characters;
-  const flipValues = useMemo(
-    () => characters.map(() => new Animated.Value(reducedMotion ? 1 : 0)),
-    [characters, reducedMotion],
-  );
+  const totalSteps = useMemo(() => solariRevealSteps(rows), [rows]);
+  const revealId = `${revealKey}:${prompt}`;
+  const settledOnMount = !shouldAnimateReveal || hasRevealedSolari(revealId);
+  // One shared clock for the whole board. The step only changes once per flip (about 20 times per arrival).
+  const [clock, setClock] = useState({ id: '', step: 0 });
+  const step = settledOnMount ? totalSteps : clock.id === revealId ? clock.step : 0;
+  const [phase] = useState(() => new Animated.Value(0));
+  const tileHeight = density === 'compact-landscape' ? 32 : density === 'tablet' ? 66 : 48;
 
   useEffect(() => {
     const complete = createCompletionGate(onComplete);
-    let cancelled = false;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    const intervals: ReturnType<typeof setInterval>[] = [];
-    let decoyOffset = 0;
-    const showStatic = !shouldAnimateReveal;
-
-    flipValues.forEach((value) => value.setValue(showStatic ? 1 : 0));
-
-    if (showStatic) {
-      playClack();
+    revealedSolariIds.add(revealId);
+    playClack();
+    if (settledOnMount || totalSteps === 0) {
+      phase.setValue(1);
       const timer = setTimeout(complete, 0);
-      timers.push(timer);
-      return () => {
-        cancelled = true;
-        timers.forEach(clearTimeout);
-      };
+      return () => clearTimeout(timer);
     }
 
-    try {
-      playClack();
-      const initialDecoyTimer = setTimeout(() => {
-        if (!cancelled) {
-          setDisplayCharacters(buildDecoyCharacters(characters.length, decoyOffset));
-        }
-      }, 0);
-      timers.push(initialDecoyTimer);
-      const shuffleTimer = setInterval(() => {
-        if (!cancelled) {
-          decoyOffset += 7;
-          setDisplayCharacters(buildDecoyCharacters(characters.length, decoyOffset));
-        }
-      }, SOLARI_SHUFFLE_INTERVAL_MS);
-      intervals.push(shuffleTimer);
-      const hapticTimer = setInterval(() => {
-        if (!cancelled) {
-          tapSolariHaptic();
-        }
-      }, SOLARI_HAPTIC_INTERVAL_MS);
-      intervals.push(hapticTimer);
-      const animations = flipValues.map((value) =>
-        Animated.loop(
-          Animated.sequence([
-            Animated.timing(value, {
-              duration: 46,
-              toValue: 1,
-              useNativeDriver: true,
-            }),
-            Animated.timing(value, {
-              duration: 46,
-              toValue: 0,
-              useNativeDriver: true,
-            }),
-          ]),
-          { iterations: Math.ceil(SOLARI_REVEAL_DURATION_MS / 92) },
-        ),
-      );
-      const parallelAnimation = Animated.parallel(animations);
-      parallelAnimation.start();
-      timers.push(
-        setTimeout(() => {
-          clearInterval(shuffleTimer);
-          clearInterval(hapticTimer);
-          if (!cancelled) {
-            parallelAnimation.stop();
-            setDisplayCharacters(characters);
-            flipValues.forEach((value) => value.setValue(1));
-            complete();
-          }
-        }, SOLARI_REVEAL_DURATION_MS),
-      );
-    } catch {
-      if (!cancelled) {
-        flipValues.forEach((value) => value.setValue(1));
-        timers.push(
-          setTimeout(() => {
-            setDisplayCharacters(characters);
-            complete();
-          }, 0),
-        );
+    let current = 0;
+    let running: Animated.CompositeAnimation | null = null;
+    const flip = () => {
+      phase.setValue(0);
+      running = Animated.timing(phase, {
+        duration: SOLARI_FLIP_DURATION_MS,
+        easing: Easing.linear,
+        toValue: 1,
+        useNativeDriver: true,
+      });
+      running.start();
+    };
+    const settle = () => {
+      clearInterval(ticker);
+      running?.stop();
+      phase.setValue(1);
+      setClock({ id: revealId, step: totalSteps });
+      complete();
+    };
+    const ticker = setInterval(() => {
+      current += 1;
+      if (current >= totalSteps) {
+        settle();
+        return;
       }
-    }
+      if (current % 2 === 0) tapSolariHaptic();
+      setClock({ id: revealId, step: current });
+      flip();
+    }, SOLARI_FLIP_DURATION_MS);
+    flip();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') settle();
+    });
 
     return () => {
-      cancelled = true;
-      timers.forEach(clearTimeout);
-      intervals.forEach(clearInterval);
-      flipValues.forEach((value) => value.stopAnimation());
+      subscription.remove();
+      clearInterval(ticker);
+      running?.stop();
     };
-  }, [characters, flipValues, onComplete, playClack, revealKey, shouldAnimateReveal]);
+  }, [onComplete, phase, playClack, revealId, settledOnMount, totalSteps]);
 
   return (
     <View
@@ -239,54 +252,106 @@ export function SolariBoard({
             key={`row-${rowIndex}`}
             style={styles.row}
             testID={`solari-row-${rowIndex}`}>
-            {row.map((_, columnIndex) => {
-              const index = rows.slice(0, rowIndex).reduce((total, currentRow) => total + currentRow.length, 0) + columnIndex;
-              const displayCharacter = visibleCharacters[index] ?? '';
+            {row.map((character, columnIndex) => {
+              const index = (rowIndex * row.length) + columnIndex;
+              const steps = solariTileSteps(character, rowIndex, columnIndex, index);
+              const local = step - solariTileStart(rowIndex);
+              const flipping = shouldAnimateReveal && steps > 0 && local >= 0 && local < steps;
+              const sequence = flipping ? solariFlipSequence(character, steps) : null;
               return (
-                <Animated.View
+                <SolariTile
+                  current={sequence ? sequence[local] : (local < 0 && shouldAnimateReveal && steps > 0 ? '' : character)}
+                  density={density}
+                  height={tileHeight}
                   key={`${revealKey}-${index}`}
-                  style={[
-                    styles.cell,
-                    density === 'compact-landscape' && styles.cellCompact,
-                    density === 'tablet' && styles.cellTablet,
-                    shouldAnimateReveal && {
-                      transform: [
-                        { perspective: 500 },
-                        {
-                          rotateX: flipValues[index].interpolate({
-                            inputRange: [0, 0.5, 1],
-                            outputRange: ['0deg', '-94deg', '0deg'],
-                          }),
-                        },
-                        {
-                          scaleY: flipValues[index].interpolate({
-                            inputRange: [0, 0.5, 0.86, 1],
-                            outputRange: [1, 0.92, 1.05, 1],
-                          }),
-                        },
-                      ],
-                    },
-                  ]}
-                  testID={`solari-tile-${index}`}>
-                  <Text
-                    maxFontSizeMultiplier={1}
-                    style={[
-                      styles.character,
-                      density === 'compact-landscape' && styles.characterCompact,
-                      density === 'tablet' && styles.characterTablet,
-                      displayCharacter === 'I' && styles.characterI,
-                      displayCharacter === ' ' && styles.wordSpace,
-                    ]}>
-                    {displayCharacter === ' ' ? '' : displayCharacter}
-                  </Text>
-                  <View style={styles.cellDivider} />
-                </Animated.View>
+                  next={sequence ? sequence[local + 1] : null}
+                  phase={phase}
+                  testID={`solari-tile-${index}`}
+                />
               );
             })}
           </View>
         ))}
       </View>
       <View style={styles.boardRail} />
+    </View>
+  );
+}
+
+type SolariTileProps = {
+  current: string;
+  density: SolariBoardProps['density'];
+  height: number;
+  next: string | null;
+  phase: Animated.Value;
+  testID: string;
+};
+
+/**
+ * A split-flap module. At rest it is one plain character. While flipping, the upper half already
+ * shows the next character, the upper flap (old character) falls to the hinge, then the lower flap
+ * (new character) drops from the hinge over the old lower half.
+ */
+const SolariTile = memo(function SolariTile({ current, density, height, next, phase, testID }: SolariTileProps) {
+  const characterStyle = [
+    styles.character,
+    density === 'compact-landscape' && styles.characterCompact,
+    density === 'tablet' && styles.characterTablet,
+    current === 'I' && styles.characterI,
+  ];
+  const cellStyle = [
+    styles.cell,
+    density === 'compact-landscape' && styles.cellCompact,
+    density === 'tablet' && styles.cellTablet,
+  ];
+
+  if (next === null) {
+    return (
+      <View style={cellStyle} testID={testID}>
+        <Text maxFontSizeMultiplier={1} style={characterStyle}>{current === ' ' ? '' : current}</Text>
+        <View style={styles.cellDivider} />
+      </View>
+    );
+  }
+
+  const nextStyle = [...characterStyle.slice(0, 3), next === 'I' && styles.characterI];
+  const half = height / 2;
+  const topFlap = phase.interpolate({ inputRange: [0, 0.5, 1], outputRange: ['0deg', '-90deg', '-90deg'] });
+  const bottomFlap = phase.interpolate({ inputRange: [0, 0.5, 1], outputRange: ['90deg', '90deg', '0deg'] });
+  // Each flap is hidden while edge-on so nothing can project past the tile between steps.
+  const topVisible = phase.interpolate({ inputRange: [0, 0.49, 0.5, 1], outputRange: [1, 1, 0, 0] });
+  const bottomVisible = phase.interpolate({ inputRange: [0, 0.5, 0.51, 1], outputRange: [0, 0, 1, 1] });
+  // Hinge at the tile's centre line, set with explicit translates rather than transformOrigin.
+  const hinge = half / 2;
+
+  return (
+    <View style={cellStyle} testID={testID}>
+      <FlapHalf character={next} half="top" height={height} style={nextStyle} />
+      <FlapHalf character={current} half="bottom" height={height} style={characterStyle} />
+      <Animated.View
+        style={[styles.flap, { height: half, opacity: topVisible, top: 0, transform: [{ perspective: 700 }, { translateY: hinge }, { rotateX: topFlap }, { translateY: -hinge }] }]}>
+        <FlapHalf character={current} half="top" height={height} style={characterStyle} />
+      </Animated.View>
+      <Animated.View
+        style={[styles.flap, { height: half, opacity: bottomVisible, top: half, transform: [{ perspective: 700 }, { translateY: -hinge }, { rotateX: bottomFlap }, { translateY: hinge }] }]}>
+        <FlapHalf character={next} half="bottom" height={height} style={nextStyle} />
+      </Animated.View>
+      <View style={styles.cellDivider} />
+    </View>
+  );
+});
+
+function FlapHalf({ character, half, height, style }: {
+  character: string;
+  half: 'bottom' | 'top';
+  height: number;
+  style: (false | object)[];
+}) {
+  return (
+    <View style={[styles.half, { height: height / 2, top: half === 'top' ? 0 : height / 2 }]}>
+      <View style={[styles.halfFace, { height, top: half === 'top' ? 0 : -height / 2 }]}>
+        <Text maxFontSizeMultiplier={1} style={style}>{character}</Text>
+      </View>
     </View>
   );
 }
@@ -314,8 +379,10 @@ const styles = StyleSheet.create({
   },
   cell: {
     alignItems: 'center',
-    backgroundColor: colors.boardCell,
-    borderColor: colors.boardCellBorder,
+    // DropMic's existing dark-neutral/warm-cream pair (colors.board, colors.boardCell), reused here
+    // as tile background and letter color rather than cream background and navy ink.
+    backgroundColor: colors.board,
+    borderColor: colors.boardRail,
     borderRadius: 6,
     borderWidth: 1,
     flex: 1,
@@ -326,24 +393,45 @@ const styles = StyleSheet.create({
   cellCompact: { height: 34 },
   cellTablet: { height: 68 },
   cellDivider: {
-    backgroundColor: colors.boardCellBorder,
+    backgroundColor: colors.boardRail,
     height: 1,
     left: 0,
-    opacity: 0.65,
+    opacity: 0.5,
     position: 'absolute',
     right: 0,
     top: '50%',
   },
+  half: {
+    backgroundColor: colors.board,
+    left: 0,
+    overflow: 'hidden',
+    position: 'absolute',
+    right: 0,
+  },
+  halfFace: {
+    alignItems: 'stretch',
+    justifyContent: 'center',
+    left: 0,
+    position: 'absolute',
+    right: 0,
+  },
+  flap: {
+    left: 0,
+    position: 'absolute',
+    right: 0,
+  },
   character: {
-    color: colors.inkStrong,
+    color: colors.boardCell,
     fontFamily: Platform.select({ android: 'monospace', ios: 'Menlo', web: 'ui-monospace, SFMono-Regular, Menlo, monospace' }),
     fontSize: 31,
     fontWeight: '900',
     includeFontPadding: false,
     lineHeight: 34,
+    // Stretch to the tile: a lone narrow glyph ("I") can measure to zero width on iOS and vanish.
+    alignSelf: 'stretch',
+    textAlign: 'center',
   },
   characterCompact: { fontSize: 21, lineHeight: 24 },
-  characterTablet: { fontSize: 45, fontWeight: '900', letterSpacing: -1, lineHeight: 50 },
   characterI: { transform: [{ scaleX: 1.18 }] },
-  wordSpace: { color: 'transparent' },
+  characterTablet: { fontSize: 45, fontWeight: '900', letterSpacing: -1, lineHeight: 50 },
 });

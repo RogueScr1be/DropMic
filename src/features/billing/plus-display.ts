@@ -44,8 +44,14 @@ export async function syncRevenueCatEntitlement(): Promise<boolean> {
   }
 }
 
-export function subscribeToPlusDisplaySession(onChange: (userId: string | null) => void) {
+export function subscribeToPlusDisplaySession(
+  onChange: (userId: string | null) => void,
+  onUnavailable?: () => void,
+ ) {
   if (!isSupabaseConfigured || !supabase) {
+    // An unavailable backend is not a confirmed anonymous owner. Leave the
+    // owner unresolved so request callers can fail closed before starting.
+    onUnavailable?.();
     return () => undefined;
   }
 

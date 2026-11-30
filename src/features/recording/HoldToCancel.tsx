@@ -90,6 +90,12 @@ export function HoldToCancel({
 
   useEffect(() => () => clearHold(false), []);
 
+  // Reduced motion still gets a clear "holding" signal (the pill itself
+  // turns solid danger-red), it just skips the animated glow sweep — the
+  // same decorative-motion-only treatment as this app's other accents
+  // (LiquidNumber's reflection, ActionButton's ring/flash).
+  const showFill = !reducedMotion && progress > 0;
+
   return (
     <View style={styles.wrap}>
       <Pressable
@@ -103,13 +109,20 @@ export function HoldToCancel({
         onResponderTerminate={releaseHold}
         style={[styles.holdButton, holding && styles.holdingButton, disabled && styles.disabled]}
         testID="hold-to-cancel">
-        <Text style={styles.holdLabel}>{holding ? 'Keep holding to cancel' : 'Hold to Cancel'}</Text>
-        <View style={styles.track}>
+        {showFill && (
           <View
-            style={[styles.progress, reducedMotion && styles.progressReducedMotion, { width: `${Math.round(progress * 100)}%` }]}
-            testID="hold-to-cancel-progress"
-          />
-        </View>
+            pointerEvents="none"
+            style={[styles.fillTrack, { width: `${Math.round(progress * 100)}%` }]}
+            testID="hold-to-cancel-progress">
+            <View style={styles.fillBase} />
+            {/* A small brighter cap riding the fill's leading edge — the
+                "glowing fill growing left-to-right inside the pill" look,
+                in the app's own danger-red palette rather than the
+                reference's color. */}
+            <View style={styles.fillGlowCap} />
+          </View>
+        )}
+        <Text style={[styles.holdLabel, holding && styles.holdLabelHolding]}>{holding ? 'Keep holding to cancel' : 'Hold to Cancel'}</Text>
       </Pressable>
     </View>
   );
@@ -122,21 +135,20 @@ const styles = StyleSheet.create({
     borderColor: colors.danger,
     borderRadius: radii.pill,
     borderWidth: 1,
-    gap: spacing.sm,
+    justifyContent: 'center',
     minHeight: 56,
+    overflow: 'hidden',
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   },
-  holdingButton: { backgroundColor: colors.dangerSoft },
+  // The activated pill goes solid danger-red immediately on press, like the
+  // reference's filled "Keep Holding" pill — the glow fill then sweeps
+  // across on top of it as the hold progresses.
+  holdingButton: { backgroundColor: colors.danger },
   holdLabel: { color: colors.danger, fontSize: 15, fontWeight: '800', textAlign: 'center' },
-  track: {
-    backgroundColor: colors.dangerSoft,
-    borderRadius: radii.pill,
-    height: 6,
-    overflow: 'hidden',
-    width: '100%',
-  },
-  progress: { backgroundColor: colors.danger, height: '100%' },
-  progressReducedMotion: { opacity: 0 },
+  holdLabelHolding: { color: colors.white },
+  fillTrack: { bottom: 0, left: 0, position: 'absolute', top: 0 },
+  fillBase: { backgroundColor: colors.danger, height: '100%', width: '100%' },
+  fillGlowCap: { backgroundColor: colors.dangerSoft, bottom: 0, position: 'absolute', right: 0, top: 0, width: 10 },
   disabled: { opacity: 0.5 },
 });

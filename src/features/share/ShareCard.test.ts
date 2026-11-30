@@ -15,7 +15,7 @@ describe('challenge share card copy', () => {
       }));
     });
 
-    expect(tree.root.findAllByType(Text).some((node) => node.props.children === 'Your turn: take the prompt.')).toBe(true);
+    expect(tree.root.findAllByType(Text).some((node) => node.props.children === 'Your turn: take the prompt.')).toBe(false);
     expect(tree.root.findAllByType(Text).some((node) => String(node.props.children).includes('I scored'))).toBe(false);
     expect(tree.root.findAllByType(Text).some((node) => node.props.children === 'SPEAK UP')).toBe(false);
     expect(tree.root.findAllByType(Text).some((node) => node.props.children === 'SPEAKER VIBE')).toBe(false);
@@ -28,7 +28,7 @@ describe('challenge share card copy', () => {
     });
 
     const copy = tree.root.findAllByType(Text).map((node) => node.props.children).flat().join(' ');
-    expect(copy).toContain('Your turn: take the prompt.');
+    expect(copy).not.toContain('Your turn: take the prompt.');
     expect(copy).not.toContain('I scored');
   });
 });

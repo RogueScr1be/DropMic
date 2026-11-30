@@ -8,6 +8,9 @@ import {
   deleteSavedDrop,
   FREE_SAVED_DROP_LIMIT,
   getSavedDrops,
+  getSavedDropInventory,
+  getSavedTakeTwoPair,
+  linkTakeTwoSavedDrop,
   SAVED_DROPS_KEY,
   saveAndVerifySavedDrop,
   SavedDropLimitError,
@@ -76,6 +79,25 @@ describe('Saved Drop library', () => {
     await expect(AsyncStorage.getItem(SAVED_DROPS_KEY)).resolves.toContain('file:///obsolete/drop.m4a');
   });
 
+  it('keeps a missing-audio pair link when another Drop is saved', async () => {
+    const first = drop({ savedDropId: 'first', clientAttemptId: 'first', localUri: 'file:///mock/document/ExpoAudio/first.m4a' });
+    const second = drop({ savedDropId: 'second', clientAttemptId: 'second', completedAt: '2026-09-24T12:01:00.000Z', localUri: 'file:///mock/document/ExpoAudio/second.m4a', takeTwoBaselineClientAttemptId: 'first' });
+    await saveAndVerifySavedDrop(first, { fileExists: () => true });
+    await saveAndVerifySavedDrop(second, { fileExists: () => true });
+    const available = (uri: string) => !uri.endsWith('/first.m4a');
+    const inventory = await getSavedDropInventory('owner-1', { fileExists: available });
+    expect((await getSavedDrops('owner-1', { fileExists: available })).map((take) => take.clientAttemptId)).toEqual(['second']);
+    expect(inventory.map(({ drop, audioAvailable }) => ({ id: drop.clientAttemptId, audioAvailable }))).toEqual([
+      { id: 'second', audioAvailable: true },
+      { id: 'first', audioAvailable: false },
+    ]);
+    expect(getSavedTakeTwoPair(inventory.map(({ drop }) => drop), 'second')?.map((take) => take.clientAttemptId)).toEqual(['first', 'second']);
+    await saveAndVerifySavedDrop(drop({ savedDropId: 'third', clientAttemptId: 'third', localUri: 'file:///mock/document/ExpoAudio/third.m4a' }), { fileExists: available });
+    const afterSave = await getSavedDropInventory('owner-1', { fileExists: available });
+    expect(getSavedTakeTwoPair(afterSave.map(({ drop }) => drop), 'second')?.map((take) => take.clientAttemptId)).toEqual(['first', 'second']);
+    expect(await AsyncStorage.getItem(SAVED_DROPS_KEY)).toContain('takeTwoBaselineClientAttemptId');
+  });
+
   it.each([
     '../drop.m4a',
     'file:///tmp/drop.wav',
@@ -105,12 +127,54 @@ describe('Saved Drop library', () => {
     await expect(getSavedDrops('owner-1', { fileExists: () => true })).resolves.not.toEqual(expect.arrayContaining([expect.objectContaining({ savedDropId: 'drop-2' })]));
   });
 
+  it('retains the first saved audio reference alongside a second take', async () => {
+    const first = drop();
+    const second = drop({
+      savedDropId: 'client-2', clientAttemptId: 'client-2',
+      completedAt: '2026-09-24T12:01:00.000Z',
+      localUri: 'file:///mock/document/ExpoAudio/drop-2.m4a',
+    });
+    await saveAndVerifySavedDrop(first, { fileExists: () => true, plus: true });
+    await saveAndVerifySavedDrop(second, { fileExists: () => true, plus: true });
+
+    await expect(getSavedDrops(first.ownerId, { fileExists: () => true })).resolves.toEqual([second, first]);
+  });
+
   it('keeps owners isolated in shared local storage', async () => {
     await saveAndVerifySavedDrop(drop(), { fileExists: () => true });
     await saveAndVerifySavedDrop(drop({ savedDropId: 'other', clientAttemptId: 'other-client', ownerId: 'owner-2' }), { fileExists: () => true });
 
     await expect(getSavedDrops('owner-1', { fileExists: () => true })).resolves.toEqual([drop()]);
     await expect(getSavedDrops('owner-2', { fileExists: () => true })).resolves.toEqual([expect.objectContaining({ ownerId: 'owner-2' })]);
+  });
+
+  it('pairs only an explicitly linked Take Two from the same owner, prompt, and duration', () => {
+    const first = drop({ savedDropId: 'first', clientAttemptId: 'first' });
+    const second = drop({ savedDropId: 'second', clientAttemptId: 'second', takeTwoBaselineClientAttemptId: 'first' });
+    const samePromptUnrelated = drop({ savedDropId: 'other', clientAttemptId: 'other' });
+    expect(getSavedTakeTwoPair([samePromptUnrelated, second, first], 'second')).toEqual([first, second]);
+    expect(getSavedTakeTwoPair([samePromptUnrelated, second, first], 'first')).toEqual([first, second]);
+    expect(getSavedTakeTwoPair([samePromptUnrelated, first], 'other')).toBeNull();
+    expect(getSavedTakeTwoPair([first, { ...second, ownerId: 'owner-2' }], 'first')).toBeNull();
+    expect(getSavedTakeTwoPair([first, { ...second, prompt: 'Different prompt' }], 'first')).toBeNull();
+    expect(getSavedTakeTwoPair([first, { ...second, selectedDurationSeconds: 60 }], 'first')).toBeNull();
+  });
+
+  it('persists an explicit pair link across reload and never links an unrelated identical prompt', async () => {
+    const first = drop({ savedDropId: 'first', clientAttemptId: 'first' });
+    const unrelated = drop({ savedDropId: 'other', clientAttemptId: 'other' });
+    const followUp = drop({ savedDropId: 'second', clientAttemptId: 'second' });
+    const linked = linkTakeTwoSavedDrop(first, followUp);
+    expect(linked?.takeTwoBaselineClientAttemptId).toBe('first');
+    await saveAndVerifySavedDrop(first, { fileExists: () => true });
+    await saveAndVerifySavedDrop(unrelated, { fileExists: () => true });
+    await saveAndVerifySavedDrop(linked!, { fileExists: () => true });
+
+    const reloaded = await getSavedDrops('owner-1', { fileExists: () => true });
+    expect(getSavedTakeTwoPair(reloaded, 'second')?.map((take) => take.clientAttemptId)).toEqual(['first', 'second']);
+    expect(getSavedTakeTwoPair(reloaded, 'other')).toBeNull();
+    expect(linkTakeTwoSavedDrop({ ...first, ownerId: 'other-owner' }, followUp)).toBeNull();
+    expect(linkTakeTwoSavedDrop({ ...first, selectedDurationSeconds: 60 }, followUp)).toBeNull();
   });
 
   it('clears only the launch library key', async () => {

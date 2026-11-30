@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { getSession } from '@/features/auth/auth-service';
+import { colors } from '@/ui/theme';
 import { getOwnedSkillPackIds, fetchSkillPackContent } from './skill-pack-service';
 import { getPlusDisplayEligibility, syncRevenueCatEntitlement } from './plus-display';
 import { revenueCatAdapter } from './revenuecat-adapter';
@@ -225,7 +226,11 @@ const styles = StyleSheet.create({
   pressureTestText: { color: '#18332d', fontSize: 13, fontWeight: '900' },
   loadingContent: { alignItems: 'center', flexDirection: 'row', gap: 8 },
   loadingText: { color: '#526c63', fontSize: 13 },
-  primary: { alignItems: 'center', backgroundColor: '#1769AA', borderRadius: 13, justifyContent: 'center', minHeight: 52, paddingHorizontal: 14 },
+  // Matches the app's own `colors.ink` — the same primary deep-navy token
+  // as the "Let's Go!" button and the Settings icon. This screen's own
+  // palette otherwise predates the shared theme, but this one color is a
+  // primary CTA and read as off-brand system blue next to the rest of the app.
+  primary: { alignItems: 'center', backgroundColor: colors.ink, borderRadius: 13, justifyContent: 'center', minHeight: 52, paddingHorizontal: 14 },
   primaryText: { color: '#fffaf2', fontSize: 14, fontWeight: '900', textAlign: 'center' },
   disabled: { opacity: 0.46 },
   message: { color: '#b03a22', fontSize: 13, lineHeight: 19 },

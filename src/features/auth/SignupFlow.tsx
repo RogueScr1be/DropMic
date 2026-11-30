@@ -29,7 +29,7 @@ export function SignupFlow({
 }: {
   attempt: UnclaimedAttempt | null;
   mode?: 'conversion' | 'sign-in';
-  onAttemptClaimed?: (attemptId: string) => void;
+  onAttemptClaimed?: (claim: { serverAttemptId: string; clientAttemptId: string; ownerId: string }) => void;
   onClose: () => void;
   onDeveloperLogin?: () => void;
   onSignedOut: () => void;
@@ -50,6 +50,11 @@ export function SignupFlow({
   const [deleteConfirmation, setDeleteConfirmation] = useState(false);
   const isPostRecordingConversion = Boolean(attempt);
   const claimedAttemptRef = useRef<string | null>(null);
+  const claimStartedForCompletionRef = useRef(false);
+
+  useEffect(() => {
+    if (!visible) claimStartedForCompletionRef.current = false;
+  }, [visible]);
 
   useEffect(() => {
     if (!visible) {
@@ -74,6 +79,7 @@ export function SignupFlow({
   }, [mode, setEmail, setStep, visible]);
 
   const close = () => {
+    claimStartedForCompletionRef.current = false;
     reset();
     setError(null);
     setDevLoginOpen(false);
@@ -146,20 +152,31 @@ export function SignupFlow({
   const [otp, setOtp] = useState('');
 
   const finishSetup = async () => {
-    if (!attempt) {
+    if (claimStartedForCompletionRef.current) return;
+    const requestedAttempt = attempt;
+    if (!requestedAttempt) {
       setStep('complete');
       return;
     }
-    if (attempt && claimedAttemptRef.current === attempt.clientAttemptId) {
+    if (claimedAttemptRef.current === requestedAttempt.clientAttemptId) {
       setStep('complete');
       return;
     }
-    const claimedAttemptId = await claimUnclaimedAttempt(attempt);
-    if (typeof claimedAttemptId === 'string') {
-      claimedAttemptRef.current = attempt?.clientAttemptId ?? claimedAttemptId;
-      onAttemptClaimed?.(claimedAttemptId);
+    claimStartedForCompletionRef.current = true;
+    try {
+      const session = await getSession();
+      if (!session?.user) throw new AuthServiceError('Your session expired. Your local take is still recoverable.');
+      const requestOwnerId = session.user.id;
+      const claimedAttemptId = await claimUnclaimedAttempt(requestedAttempt);
+      if (typeof claimedAttemptId === 'string') {
+        claimedAttemptRef.current = requestedAttempt.clientAttemptId;
+        onAttemptClaimed?.({ serverAttemptId: claimedAttemptId, clientAttemptId: requestedAttempt.clientAttemptId, ownerId: requestOwnerId });
+      }
+      setStep('complete');
+    } catch (error) {
+      claimStartedForCompletionRef.current = false;
+      throw error;
     }
-    setStep('complete');
   };
 
   useEffect(() => {

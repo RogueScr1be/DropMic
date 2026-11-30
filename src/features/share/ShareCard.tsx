@@ -17,7 +17,6 @@ export function ShareCard({
     {typeof dropScore === 'number' && <View style={styles.resultRow}>
       {typeof dropScore === 'number' && <View><Text style={styles.label}>DROP SCORE</Text><Text style={styles.score}>{dropScore}%</Text></View>}
     </View>}
-    <Text style={styles.cta}>Your turn: take the prompt.</Text>
     {challengeUrl && <Text numberOfLines={1} style={styles.url}>{challengeUrl}</Text>}
   </View>;
 }
@@ -31,6 +30,5 @@ const styles = StyleSheet.create({
   label: { color: colors.coralSoft, ...typography.eyebrow },
   value: { color: colors.white, fontSize: 15, fontWeight: '800', marginTop: spacing.xs },
   score: { color: colors.white, fontFamily: typography.displayFamily, fontSize: 23, fontWeight: '700', marginTop: spacing.xs },
-  cta: { color: colors.successSoft, fontSize: 14, fontWeight: '800' },
   url: { color: colors.coralSoft, fontSize: 11 },
 });

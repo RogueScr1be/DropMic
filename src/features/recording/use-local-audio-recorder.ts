@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import {
   getRecordingPermissionsAsync,
   requestRecordingPermissionsAsync,
@@ -20,12 +20,16 @@ import { detectWebRecordingMimeType } from './web-recording-format';
 const recorderOptions = {
   ...RecordingPresets.HIGH_QUALITY,
   directory: 'document' as const,
+  // Passive instrumentation only: asks the OS/browser to also report an audio level
+  // alongside the unchanged recording itself (same file, same format, same stream;
+  // on web this reuses the recorder's own getUserMedia stream, no extra permission).
+  isMeteringEnabled: true,
   ...(Platform.OS === 'web'
     ? { mimeType: detectWebRecordingMimeType() ?? undefined }
     : {}),
 };
 
-export function useLocalAudioRecorder() {
+export function useLocalAudioRecorder(screenFocused: boolean) {
   const [permissionGranted, setPermissionGranted] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const recorder = useAudioRecorder(recorderOptions, (status) => {
@@ -39,6 +43,8 @@ export function useLocalAudioRecorder() {
   const lastPlayerUri = useRef<string | null>(null);
   const [isPlaybackPlaying, setIsPlaybackPlaying] = useState(false);
   const recorderPhase = useRef<'idle' | 'prepared' | 'recording' | 'paused' | 'finalized'>('idle');
+  const [meteringActive, setMeteringActive] = useState(false);
+  const [appForeground, setAppForeground] = useState(AppState.currentState === 'active');
   const finalizedUri = useRef<string | null>(null);
   const retainedUris = useRef(new Set<string>());
   const deletedUris = useRef(new Set<string>());
@@ -50,6 +56,14 @@ export function useLocalAudioRecorder() {
 
   useEffect(() => {
     void getRecordingPermissionsAsync().then((permission) => setPermissionGranted(permission.granted));
+  }, []);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      setAppForeground(state === 'active');
+      if (state !== 'active') setMeteringActive(false);
+    });
+    return () => subscription.remove();
   }, []);
 
   useEffect(() => {
@@ -65,6 +79,7 @@ export function useLocalAudioRecorder() {
   }, []);
 
   const prepare = useCallback(async () => {
+    setMeteringActive(false);
     setError(null);
     finalizedUri.current = null;
     finalizePromise.current = null;
@@ -86,12 +101,14 @@ export function useLocalAudioRecorder() {
     }
     recorder.record();
     recorderPhase.current = 'recording';
+    setMeteringActive(true);
   }, [recorder]);
 
   const pause = useCallback(async () => {
     if (recorderPhase.current !== 'recording') {
       return;
     }
+    setMeteringActive(false);
     await recorder.pause();
     recorderPhase.current = 'paused';
   }, [recorder]);
@@ -102,6 +119,7 @@ export function useLocalAudioRecorder() {
     }
     recorder.record();
     recorderPhase.current = 'recording';
+    setMeteringActive(true);
   }, [recorder]);
 
   const finalize = useCallback(async () => {
@@ -111,6 +129,7 @@ export function useLocalAudioRecorder() {
     if (recorderPhase.current === 'finalized') {
       return finalizedUri.current ?? recorder.uri;
     }
+    setMeteringActive(false);
 
     finalizePromise.current = (async () => {
       let recorderStopped = false;
@@ -239,6 +258,7 @@ export function useLocalAudioRecorder() {
   }, [releaseBlobUri, stopPlayback]);
 
   const discardTransientRecording = useCallback(async () => {
+    setMeteringActive(false);
     if (discardPromise.current) {
       return discardPromise.current;
     }
@@ -272,6 +292,7 @@ export function useLocalAudioRecorder() {
   }, []);
 
   const reset = useCallback(() => {
+    setMeteringActive(false);
     recorderPhase.current = 'idle';
     finalizedUri.current = null;
     finalizePromise.current = null;
@@ -315,6 +336,10 @@ export function useLocalAudioRecorder() {
     permissionGranted,
     isRecording: recorderState.isRecording,
     mediaServicesDidReset: recorderState.mediaServicesDidReset,
+    // Only foreground, focused, actively recording screens may display a real sample.
+    displayMetering: screenFocused && appForeground && meteringActive && recorderState.isRecording
+      ? recorderState.metering ?? null
+      : null,
     isPlaybackPlaying,
     error,
     uri: recorder.uri,

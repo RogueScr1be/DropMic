@@ -81,4 +81,20 @@ describe('PromptCard', () => {
       fontFamily: typography.displayFamily,
     });
   });
+
+  it('enlarges the quote marks and prompt text when large', () => {
+    const prompt = 'What is the most overrated movie ever made?';
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(React.createElement(PromptCard, { large: true, prompt }));
+    });
+    const texts = tree.root.findAllByType(Text);
+    const openingStyle = StyleSheet.flatten(texts[0].props.style);
+    const promptStyle = StyleSheet.flatten(texts[1].props.style);
+
+    const { openingStyle: defaultOpeningStyle, promptStyle: defaultPromptStyle } = inspectPrompt(prompt);
+
+    expect(openingStyle.fontSize).toBeGreaterThan(defaultOpeningStyle.fontSize as number);
+    expect(promptStyle.fontSize).toBeGreaterThan(defaultPromptStyle.fontSize as number);
+  });
 });
