@@ -20,6 +20,17 @@ export const colors = {
   boardCell: '#FFF4DE',
   boardCellBorder: '#C9B99F',
   overlay: 'rgba(16, 42, 67, 0.58)',
+  scorePanel: '#101211',
+  scoreTrack: '#2A2D2B',
+  scoreClarity: '#E7D4BB',
+  scoreStructure: '#A98BC0',
+  scoreSpecificity: '#E86F61',
+  scoreConcision: '#8FB39A',
+  scoreLabel: '#E7D4BB',
+  scoreMuted: '#9A9189',
+  scoreDeltaUp: '#8FB39A',
+  scoreDeltaDown: '#C98078',
+  scoreDeltaFlat: '#9A9189',
 } as const;
 
 export const spacing = {

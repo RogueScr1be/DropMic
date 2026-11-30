@@ -13,6 +13,7 @@ import { shareDropCard } from '@/features/share/share-service';
 import { ShareCard } from '@/features/share/ShareCard';
 import { DropWait } from '@/ui/DropWait';
 import { colors, radii, spacing, typography } from '@/ui/theme';
+import { TakeTwoExpandable } from './TakeTwoExpandable';
 import type { QuickReadResult } from '../../../supabase/functions/_shared/quick-read-contract';
 import { RUBRIC_ANCHORS, RUBRIC_DIMENSIONS, type RubricDimension } from '../../../supabase/functions/_shared/dropmic-rubric';
 
@@ -371,10 +372,11 @@ export function QuickReadFlow({
                 </View>
               ))}
               {takeTwoBaselineRunId && (
-                <TakeTwoComparisonView
+                <TakeTwoExpandable
                   comparison={currentComparison}
                   error={currentComparisonError}
                   prompt={prompt ?? 'Your original prompt'}
+                  reducedMotion={reducedMotion}
                 />
               )}
               <FlowButton label="Share Result + Challenge" onPress={() => void shareResult()} secondary />
@@ -384,75 +386,6 @@ export function QuickReadFlow({
         </ScrollView>
       </View>
     </Modal>
-  );
-}
-
-function TakeTwoComparisonView({
-  comparison,
-  error,
-  prompt,
-}: {
-  comparison: TakeTwoComparison | null;
-  error: string | null;
-  prompt: string;
-}) {
-  if (error || !comparison) {
-    return (
-      <View accessibilityLabel="Take Two comparison unavailable" style={styles.comparisonNotice}>
-        <Text style={styles.noticeTitle}>Take Two comparison unavailable</Text>
-        <Text accessibilityLiveRegion="polite" style={styles.noticeBody}>{error ?? 'Your completed Quick Read is saved.'}</Text>
-      </View>
-    );
-  }
-
-  return (
-    <View accessibilityLabel="Take Two comparison" style={styles.comparison} testID="take-two-comparison">
-      <Text accessibilityRole="header" style={styles.takeTwoTitle}>Take Two</Text>
-      <Text style={styles.comparisonLabel}>ORIGINAL PROMPT</Text>
-      <Text style={styles.comparisonPrompt}>{prompt}</Text>
-      <View style={styles.takeColumns}>
-        <ComparisonColumn label="First Take" snapshot={comparison.baseline} />
-        <ComparisonColumn label="Second Take" snapshot={comparison.followUp} />
-      </View>
-      <Text style={styles.comparisonLabel}>RAW DELTAS · SECOND − FIRST</Text>
-      <MetricRow label="Clarity" value={comparison.deltas.scores.clarity} />
-      <MetricRow label="Structure" value={comparison.deltas.scores.structure} />
-      <MetricRow label="Specificity" value={comparison.deltas.scores.specificity} />
-      <MetricRow label="Concision" value={comparison.deltas.scores.concision} />
-      <MetricRow label="Words" value={comparison.deltas.metrics.wordCount} />
-      <MetricRow label="Words per minute" value={comparison.deltas.metrics.wordsPerMinute} />
-      <MetricRow label="Filler words" value={comparison.deltas.metrics.fillerWordCount} />
-    </View>
-  );
-}
-
-function ComparisonColumn({
-  label,
-  snapshot,
-}: {
-  label: string;
-  snapshot: TakeTwoComparison['baseline'];
-}) {
-  return (
-    <View accessibilityLabel={`${label} scores and metrics`} style={styles.comparisonColumn}>
-      <Text style={styles.comparisonColumnTitle}>{label}</Text>
-      <MetricRow label="Clarity" value={snapshot.scores.clarity} />
-      <MetricRow label="Structure" value={snapshot.scores.structure} />
-      <MetricRow label="Specificity" value={snapshot.scores.specificity} />
-      <MetricRow label="Concision" value={snapshot.scores.concision} />
-      <MetricRow label="Words" value={snapshot.metrics.wordCount} />
-      <MetricRow label="Words per minute" value={snapshot.metrics.wordsPerMinute} />
-      <MetricRow label="Filler words" value={snapshot.metrics.fillerWordCount} />
-    </View>
-  );
-}
-
-function MetricRow({ label, value }: { label: string; value: number }) {
-  return (
-    <View accessibilityLabel={`${label}: ${value}`} style={styles.metricRow}>
-      <Text style={styles.metricLabel}>{label}</Text>
-      <Text style={styles.metricValue}>{value}</Text>
-    </View>
   );
 }
 

@@ -376,7 +376,7 @@ describe('R0F-D local Take Two journey', () => {
     await press(renderer, 'Upload & get my Quick Read');
     expect(mockedCompare).toHaveBeenCalledWith({ baselineRunId: 'run-a', followUpRunId: 'run-b' });
     expect(renderer.root.findByProps({ testID: 'take-two-comparison' })).toBeTruthy();
-    expect(renderer.root.findByProps({ accessibilityLabel: 'Clarity: 0.2' })).toBeTruthy();
+    expect(renderer.root.findByProps({ accessibilityLabel: 'Take 1 to Take 2, overall score 75 to 88' })).toBeTruthy();
     expect(renderer.root.findAllByProps({ children: 'better' })).toHaveLength(0);
     expect(renderer.root.findAllByProps({ children: 'worse' })).toHaveLength(0);
   });
