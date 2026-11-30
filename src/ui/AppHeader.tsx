@@ -1,14 +1,17 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { WelcomeTitle } from '@/features/first-use/WelcomeTitle';
 import { colors, minimumTouchTarget, spacing, typography } from './theme';
 
 export function AppHeader({
   onBack,
   onSettings,
+  reducedMotion = false,
   settingsHidden = false,
 }: {
   onBack?: () => void;
   onSettings?: () => void;
+  reducedMotion?: boolean;
   settingsHidden?: boolean;
 }) {
   return (
@@ -24,7 +27,7 @@ export function AppHeader({
           <Text maxFontSizeMultiplier={1.5} style={styles.backText}>Back</Text>
         </Pressable>
       ) : (
-        <Text accessibilityRole="header" maxFontSizeMultiplier={1.5} style={styles.brand}>DropMic</Text>
+        <WelcomeTitle reducedMotion={reducedMotion} />
       )}
       {onBack && <Text accessibilityRole="header" maxFontSizeMultiplier={1.5} style={styles.centerBrand}>DropMic</Text>}
       {onSettings && !settingsHidden ? (
