@@ -33,7 +33,15 @@ describe('QA7-D-R3B consumed TakeIdentity contracts', () => {
     expect(appSource).toContain('beginNewTake(takeTwoBaselineRunId);');
     expect(appSource).toContain('beginNewTake(baselineRunId, nextTake.identity);');
     expect(appSource).toContain('beginNewTake();');
-    expect(appSource).toContain('beginNewTake(takeTwoBaselineRunId);\n      dispatch({ type: \'RETRY\' });');
+    // retryAttempt's beginNewTake(takeTwoBaselineRunId) rotates identity exactly
+    // once; Practice Fix duration restoration may sit between it and the RETRY
+    // dispatch, but must never call beginNewTake again or rotate a second time.
+    const retry = sliceBetween('const retryAttempt = useCallback', 'const deleteAttempt');
+    expect(retry).toContain('beginNewTake(takeTwoBaselineRunId);');
+    expect(retry).toContain("dispatch({ type: 'RETRY' });");
+    expect(retry.indexOf('beginNewTake(takeTwoBaselineRunId);')).toBeLessThan(retry.indexOf("dispatch({ type: 'RETRY' });"));
+    expect(retry.match(/beginNewTake\(/g)).toHaveLength(1);
+    expect(retry).not.toContain('prepareIdentityForRecording');
   });
 
   it('does not rotate on topic changes, persistence retry, or Quick Read retry', () => {
