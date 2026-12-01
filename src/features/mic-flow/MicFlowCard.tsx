@@ -34,7 +34,7 @@ export function MicFlowCard({
   const summary = loading
     ? 'Checking…'
     : !snapshot
-      ? 'Unavailable'
+      ? 'Start your Flow.'
       : presentation?.showCurrent
         ? `Flow: ${formatFlowCount(snapshot.current_flow)}`
         : presentation?.title;

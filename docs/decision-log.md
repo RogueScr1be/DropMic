@@ -915,3 +915,23 @@ Tap-to-explain: each `DimensionLine` is now a `Pressable` (`accessibilityRole="b
 ## 2026-11-30 — Explicit local iOS version source for GitHub builds
 
 Context: App Store Connect rejected a successful release-candidate build because its number repeated 7. Use `cli.appVersionSource: local` with production `autoIncrement: true`, and advance the checked-in seed to 7 so the next artifact is 8. Remote version management could avoid manual seed commits but needs a one-time account-backed synchronization with the last store build. Local source keeps this repair reviewable from Git and adds no infrastructure cost. Tradeoff: another GitHub build from the same commit may repeat a number. Update the seed for each later build and verify its artifact number before submission. Revisit remote versioning after an explicit store-baseline sync.
+## 2026-12-01 — Derive coaching from the anchored rubric without prescribing paid duration
+
+- Context: one real-user result displayed incompatible repetition advice and an exactly 60-second drill after a Free 30-second Drop. The 16 scoring anchors and Free/Plus base score are unchanged.
+- Choice: choose a supported low-scoring criterion, display its fixed anchor as the improvement and its paired duration-neutral drill. A repetition critique additionally needs an exact repeated four-word sequence in the transcript. When no supported fix exists, explicitly offer a future challenge. Use a fixed strength anchor only for a criterion scored 2. Record `analysis_version=d3a.3` for future runs.
+- Alternatives: phrase matching against model rationales is brittle; using generated rationale and fixed drills repeats the contradiction; requiring 60 seconds in persisted feedback can later advertise a locked duration. Dynamic paid-duration drill copy would require entitlement state at read time, even after an old purchase expires.
+- Tradeoffs: anchors are less tailored than model prose, and the conservative repetition check can miss paraphrased repetition. Scores, provider calls, storage, queries, RLS and quotas are unchanged; expected infrastructure cost delta is $0 per run. The Free practice continuation is a separate client action and does not automatically analyze another take.
+- Rollback/revisit: redeploy the saved prior `quick-read` package with JWT verification still enabled. Revisit if structured model findings can be validated against transcript spans at the exact behavior level without expanding private content retention or adding provider calls.
+
+## 2026-12-01 — Carry explicit Quick Read upload consent through email verification
+
+- Context: the user tapped Upload, verified a one-time code, then had to tap Upload again. Persist only the local take ID, Quick Read idempotency key, and a 20-minute timestamp for this specific request.
+- Choice: save the intent before opening auth. Once the attempt is claimed, require the same completed local take and key plus a fresh signed-in session matching the claimed owner. Consume the intent before opening the existing automatic Quick Read path. Closing auth, signing out, or starting a different take invalidates it. The auth screen explains that the earlier tap authorized this upload.
+- Alternatives: a global post-auth flag risks uploading another take; triggering on every auth event can race claim/owner resolution. The exact-identity claim callback is narrower. If the app terminates before claim callback, the next tap remains available; automatic cold-launch replay is not enabled.
+- Tradeoffs: one local storage write/read/delete and no additional Supabase query beyond the existing session check or additional provider request. Storage is tens of bytes, with no recurring infrastructure cost. Roll back the client change to restore explicit second-tap consent; leave saved audio and server idempotency intact. Revisit cold-launch replay only with a verified owner-scoped saved take and a tested same-run reconciliation path.
+
+## 2026-12-01 — Default new Drops to 30 seconds and render only confirmed Flow counts
+
+- Context: the Free duration picker selected a locked 60-second option, while a missing Flow snapshot displayed Unavailable. Choose 30 seconds in the initial recording context. A missing snapshot displays Start your Flow. and no numeric count; confirmed server snapshots remain authoritative.
+- Alternative of optimistic Flow increments was rejected because it could display a count that the server later denies. No query, RLS, storage, runtime, or monthly cost changes. Restored saved takes and challenge durations still override the initial selection.
+- Rollback: restore the prior initial selection and empty-state copy. Revisit if a distinct Plus first-use default is validated with users.

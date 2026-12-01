@@ -130,6 +130,30 @@ describe('SignupFlow QA7 copy and transitions', () => {
     });
   });
 
+  it('discloses the authorized post-code upload and offers iOS autofill', async () => {
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(React.createElement(SignupFlow, {
+        attempt,
+        autoResumeUpload: true,
+        onClose: jest.fn(),
+        onSignedOut: jest.fn(),
+        visible: true,
+      }));
+      await Promise.resolve();
+    });
+    expect(JSON.stringify(tree.toJSON())).toContain('upload starts automatically');
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Sign In' }).props.onPress());
+    expect(tree.root.findByProps({ placeholder: 'you@example.com' }).props.textContentType).toBe('emailAddress');
+    await act(async () => {
+      tree.root.findByProps({ placeholder: 'you@example.com' }).props.onChangeText('owner@example.com');
+      tree.root.findByProps({ accessibilityLabel: 'Send email code' }).props.onPress();
+      await Promise.resolve();
+    });
+    expect(tree.root.findByProps({ placeholder: '123456' }).props.textContentType).toBe('oneTimeCode');
+    act(() => tree.unmount());
+  });
+
   it('hides the development action unless both runtime guards are active', async () => {
     const { tree } = await renderOtpFlow();
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Use Dev Test Account' })).toHaveLength(0);
