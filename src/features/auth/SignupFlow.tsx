@@ -265,7 +265,7 @@ export function SignupFlow({
 
           {activeStep === 'complete' && (
             <>
-              <Text accessibilityRole="header" style={styles.title}>Your Quick Read is ready.</Text>
+              <Text accessibilityRole="header" style={styles.title}>Your account is ready.</Text>
               <Text style={styles.body}>{attempt
                 ? autoResumeUpload
                   ? 'Your approved Quick Read upload is starting. Your saved recording stays on this device.'

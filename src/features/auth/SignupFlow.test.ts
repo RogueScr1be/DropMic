@@ -151,6 +151,8 @@ describe('SignupFlow QA7 copy and transitions', () => {
       await Promise.resolve();
     });
     expect(tree.root.findByProps({ placeholder: '123456' }).props.textContentType).toBe('oneTimeCode');
+    await act(async () => { useAuthFlowStore.getState().setStep('complete'); });
+    expect(tree.root.findByProps({ children: 'Your account is ready.' })).toBeTruthy();
     act(() => tree.unmount());
   });
 
