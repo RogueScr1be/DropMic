@@ -1,4 +1,6 @@
 const CORE_TASK_PROMPTS: Record<string, string> = {
+  // Legacy topics remain available so existing Saved Drops, attempts, and links
+  // retain their original task context after the core board changes.
   'dress-code-schools': 'Should there be a dress code in schools?',
   'favorite-animal': 'Why is your favorite animal the best one?',
   'hot-dog-sandwich': 'Is a hot dog a sandwich? Explain your logic.',
@@ -19,6 +21,25 @@ const CORE_TASK_PROMPTS: Record<string, string> = {
   'overrated-movie': 'What is the most overrated movie ever made?',
   'aliens-visit': 'If aliens visit, what should we show them?',
   'school-uniforms': 'Are school uniforms a good or bad idea?',
+  'cashless-stores': 'Should cashless stores be allowed? Who loses?',
+  'clean-energy-cost': 'Would you pay more for clean energy? Why?',
+  'four-day-week-pay-cut': 'Would you take a pay cut for a four day week?',
+  'old-post-job': 'Should an old post cost you your job? Why?',
+  'ghosting-kind': 'Is ghosting ever a kind way to end it? Why?',
+  'ai-texting-date': 'Would you date a person who uses AI to text you?',
+  'flirt-with-ai': 'Is it cheating to flirt with an AI bot? Why?',
+  'deport-grown-up-here': 'Is it fair to deport someone who grew up here?',
+  'ai-homework': 'Is using AI on homework cheating or smart work? Draw a line',
+  'school-phone-ban': 'Ban phones in school all day? Safer or too far?',
+  'train-ai-replacement': 'Would you train an AI to replace your job? Defend it.',
+  'ai-art-contest': 'Should AI art be in the same contest as human art?',
+  'data-center-next-door': 'Would you welcome a data center next door? Why?',
+  'congress-term-limits': 'Should Congress have term limits? Why?',
+  'billionaire-wealth-cap': 'Should billionaire wealth be capped? At what?',
+  'politician-big-donor': 'Can a politician serve you and a big donor?',
+  'adult-kids-elder-care': 'Is it fair to expect adult kids to care for parents?',
+  'gun-rights-rules': 'Can you support gun rights and stricter rules?',
+  'nuclear-plant-neighbor': 'Would you live next to a nuclear plant?',
 };
 
 export function getCoreTaskPrompt(topicId: string) {

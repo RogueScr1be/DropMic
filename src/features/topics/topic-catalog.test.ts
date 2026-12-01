@@ -1,32 +1,34 @@
-import { describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 import { TOPIC_CATALOG, selectNextTopic, selectTopic } from './topic-catalog';
 
 describe('topic catalog', () => {
-  it('contains the exact ordered QA7 prompt catalog', () => {
-    expect(TOPIC_CATALOG).toHaveLength(20);
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('contains exactly the owner-approved Solari core prompts', () => {
+    expect(TOPIC_CATALOG).toHaveLength(19);
     expect(TOPIC_CATALOG.map((topic) => topic.prompt)).toEqual([
-      'Should there be a dress code in schools?',
-      'Why is your favorite animal the best one?',
-      'Is a hot dog a sandwich? Explain your logic.',
-      'Is it okay to stay friends with an ex?',
-      'Should health care be a human right?',
-      'Should a gap year be required for everyone?',
-      'Is book smart better than street smart?',
-      'Should video games be a school sport?',
-      'Is social media a net positive or negative?',
-      'What is the best superpower to have and why?',
-      'Does pineapple belong on pizza? Tell us why.',
-      'Do grades actually show how smart you are?',
-      'Would you rather visit the past or future?',
-      'Is cereal a soup? Defend your answer.',
-      'What is the worst internet trend right now?',
-      'Should teenagers have strict daily curfews?',
-      'Should college athletes be paid to play?',
-      'What is the most overrated movie ever made?',
-      'If aliens visit, what should we show them?',
-      'Are school uniforms a good or bad idea?',
+      'Should cashless stores be allowed? Who loses?',
+      'Would you pay more for clean energy? Why?',
+      'Would you take a pay cut for a four day week?',
+      'Should an old post cost you your job? Why?',
+      'Is ghosting ever a kind way to end it? Why?',
+      'Would you date a person who uses AI to text you?',
+      'Is it cheating to flirt with an AI bot? Why?',
+      'Is it fair to deport someone who grew up here?',
+      'Is using AI on homework cheating or smart work? Draw a line',
+      'Ban phones in school all day? Safer or too far?',
+      'Would you train an AI to replace your job? Defend it.',
+      'Should AI art be in the same contest as human art?',
+      'Would you welcome a data center next door? Why?',
+      'Should Congress have term limits? Why?',
+      'Should billionaire wealth be capped? At what?',
+      'Can a politician serve you and a big donor?',
+      'Is it fair to expect adult kids to care for parents?',
+      'Can you support gun rights and stricter rules?',
+      'Would you live next to a nuclear plant?',
     ]);
+    expect(new Set(TOPIC_CATALOG.map((topic) => topic.id)).size).toBe(19);
   });
 
   it('selects deterministically from a seed', () => {
@@ -46,6 +48,17 @@ describe('topic catalog', () => {
 
     expect(selectNextTopic(previous.id, 17)).toEqual(selectNextTopic(previous.id, 17));
     expect(selectNextTopic(previous.id, 17).id).not.toBe(previous.id);
+  });
+
+  it('uses a fresh random draw per New Drop from every other core prompt', () => {
+    const previous = TOPIC_CATALOG[1];
+    const random = jest.spyOn(Math, 'random');
+    const eligible = TOPIC_CATALOG.filter((topic) => topic.id !== previous.id);
+    eligible.forEach((expected, index) => {
+      random.mockReturnValue((index + 0.25) / eligible.length);
+      expect(selectNextTopic(previous.id)).toBe(expected);
+    });
+    expect(random).toHaveBeenCalledTimes(eligible.length);
   });
 
   it('normalizes negative and decimal seeds', () => {

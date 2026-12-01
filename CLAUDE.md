@@ -1,5 +1,7 @@
 # MicDrop engineering contract
 
+- Keep the shipped core topic catalog and the server's core task-prompt map in sync; retain legacy server topic IDs for saved takes and old app builds. New Drop selects uniformly among eligible core prompts, excluding the current one. Never truncate a Solari prompt to fit the board.
+
 - Never validate PostgreSQL-recognized timezones with a hand-written regex; validate against `pg_catalog.pg_timezone_names` and test multi-segment zones.
 - Read `AGENTS.md` and the pinned Expo SDK docs before changing platform code.
 - Keep R0C metadata-only: Supabase stores identity/profile/preferences/attempt metadata; audio stays local and is never uploaded.

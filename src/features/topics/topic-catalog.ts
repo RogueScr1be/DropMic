@@ -9,107 +9,28 @@ export type SpeakingTopic = {
   challengeReady?: boolean;
 };
 
+// The core board contains the 19 owner-approved Solari prompts. Keep their IDs
+// stable once shipped: saved takes and challenge links retain the selected ID.
 export const TOPIC_CATALOG: readonly SpeakingTopic[] = [
-  {
-    id: 'dress-code-schools',
-    category: 'Debate',
-    prompt: 'Should there be a dress code in schools?',
-  },
-  {
-    id: 'favorite-animal',
-    category: 'Playful',
-    prompt: 'Why is your favorite animal the best one?',
-  },
-  {
-    id: 'hot-dog-sandwich',
-    category: 'Playful',
-    prompt: 'Is a hot dog a sandwich? Explain your logic.',
-  },
-  {
-    id: 'friends-with-ex',
-    category: 'Perspective',
-    prompt: 'Is it okay to stay friends with an ex?',
-  },
-  {
-    id: 'health-care-human-right',
-    category: 'Debate',
-    prompt: 'Should health care be a human right?',
-  },
-  {
-    id: 'gap-year-required',
-    category: 'Debate',
-    prompt: 'Should a gap year be required for everyone?',
-  },
-  {
-    id: 'book-smart-street-smart',
-    category: 'Perspective',
-    prompt: 'Is book smart better than street smart?',
-  },
-  {
-    id: 'video-games-school-sport',
-    category: 'Debate',
-    prompt: 'Should video games be a school sport?',
-  },
-  {
-    id: 'social-media-net-positive',
-    category: 'Perspective',
-    prompt: 'Is social media a net positive or negative?',
-  },
-  {
-    id: 'best-superpower',
-    category: 'Imagination',
-    prompt: 'What is the best superpower to have and why?',
-  },
-  {
-    id: 'pineapple-pizza',
-    category: 'Playful',
-    prompt: 'Does pineapple belong on pizza? Tell us why.',
-  },
-  {
-    id: 'grades-intelligence',
-    category: 'Perspective',
-    prompt: 'Do grades actually show how smart you are?',
-  },
-  {
-    id: 'past-or-future',
-    category: 'Imagination',
-    prompt: 'Would you rather visit the past or future?',
-  },
-  {
-    id: 'cereal-soup',
-    category: 'Playful',
-    prompt: 'Is cereal a soup? Defend your answer.',
-  },
-  {
-    id: 'worst-internet-trend',
-    category: 'Perspective',
-    prompt: 'What is the worst internet trend right now?',
-  },
-  {
-    id: 'teen-curfews',
-    category: 'Debate',
-    prompt: 'Should teenagers have strict daily curfews?',
-  },
-  {
-    id: 'college-athletes-paid',
-    category: 'Debate',
-    prompt: 'Should college athletes be paid to play?',
-  },
-  {
-    id: 'overrated-movie',
-    category: 'Perspective',
-    prompt: 'What is the most overrated movie ever made?',
-  },
-  {
-    id: 'aliens-visit',
-    category: 'Imagination',
-    prompt: 'If aliens visit, what should we show them?',
-  },
-  {
-    id: 'school-uniforms',
-    category: 'Debate',
-    prompt: 'Are school uniforms a good or bad idea?',
-  },
+  { id: 'cashless-stores', category: 'Debate', prompt: 'Should cashless stores be allowed? Who loses?' },
+  { id: 'clean-energy-cost', category: 'Debate', prompt: 'Would you pay more for clean energy? Why?' },
+  { id: 'four-day-week-pay-cut', category: 'Perspective', prompt: 'Would you take a pay cut for a four day week?' },
+  { id: 'old-post-job', category: 'Debate', prompt: 'Should an old post cost you your job? Why?' },
+  { id: 'ghosting-kind', category: 'Perspective', prompt: 'Is ghosting ever a kind way to end it? Why?' },
+  { id: 'ai-texting-date', category: 'Perspective', prompt: 'Would you date a person who uses AI to text you?' },
+  { id: 'flirt-with-ai', category: 'Debate', prompt: 'Is it cheating to flirt with an AI bot? Why?' },
+  { id: 'deport-grown-up-here', category: 'Debate', prompt: 'Is it fair to deport someone who grew up here?' },
+  { id: 'ai-homework', category: 'Debate', prompt: 'Is using AI on homework cheating or smart work? Draw a line' },
+  { id: 'school-phone-ban', category: 'Debate', prompt: 'Ban phones in school all day? Safer or too far?' },
+  { id: 'train-ai-replacement', category: 'Perspective', prompt: 'Would you train an AI to replace your job? Defend it.' },
+  { id: 'ai-art-contest', category: 'Debate', prompt: 'Should AI art be in the same contest as human art?' },
+  { id: 'data-center-next-door', category: 'Debate', prompt: 'Would you welcome a data center next door? Why?' },
+  { id: 'congress-term-limits', category: 'Debate', prompt: 'Should Congress have term limits? Why?' },
+  { id: 'billionaire-wealth-cap', category: 'Debate', prompt: 'Should billionaire wealth be capped? At what?' },
+  { id: 'politician-big-donor', category: 'Debate', prompt: 'Can a politician serve you and a big donor?' },
+  { id: 'adult-kids-elder-care', category: 'Perspective', prompt: 'Is it fair to expect adult kids to care for parents?' },
+  { id: 'gun-rights-rules', category: 'Debate', prompt: 'Can you support gun rights and stricter rules?' },
+  { id: 'nuclear-plant-neighbor', category: 'Perspective', prompt: 'Would you live next to a nuclear plant?' },
 ] as const;
 
 export function getTopicById(topicId: string) {
@@ -149,6 +70,14 @@ export function selectTopic(seed: number, previousTopicId?: string | null): Spea
   return TOPIC_CATALOG[index];
 }
 
-export function selectNextTopic(previousTopicId: string | null, seed = Date.now()) {
-  return selectTopic(seed, previousTopicId);
+/** Uniformly selects from eligible core prompts; no immediate repeat. */
+export function selectNextTopic(previousTopicId: string | null, seed?: number) {
+  const eligible = TOPIC_CATALOG.filter((topic) => topic.id !== previousTopicId);
+  if (eligible.length === 0) {
+    throw new Error('Topic catalog cannot be empty.');
+  }
+  const index = seed === undefined
+    ? Math.floor(Math.random() * eligible.length)
+    : Math.abs(Math.trunc(seed)) % eligible.length;
+  return eligible[index];
 }
