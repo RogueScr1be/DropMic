@@ -72,8 +72,11 @@ describe('MicFlowCard', () => {
     const unavailableTree = renderCard({ loading: false, snapshot: null });
     expect(textContent(loadingTree.toJSON())).toContain('Checking');
     const unavailable = textContent(unavailableTree.toJSON());
-    expect(unavailable).toContain('Start your Flow.');
+    expect(unavailable).toContain('Flow status pending');
     expect(unavailable).not.toContain('0 days');
+
+    const notStartedTree = renderCard({ loading: false, snapshot: { ...state, status: 'not_started' } });
+    expect(textContent(notStartedTree.toJSON())).toContain('Start your Flow.');
 
     act(() => unavailableTree.root.findByProps({ testID: 'mic-flow-toggle' }).props.onPress());
     expect(textContent(unavailableTree.toJSON())).toContain('Flow is unavailable right now.');

@@ -1582,7 +1582,7 @@ function DropMicMainScreen() {
           setActionError('The completed take is not ready for Quick Read.');
           return false;
         }
-        await savePendingQuickReadIntent(takeIdentityLifecycleRef.current.identity);
+        await savePendingQuickReadIntent(takeIdentityLifecycleRef.current.identity, recordingUri, session?.user?.id ?? null);
         if (takeIdentityLifecycleRef.current.identity.clientAttemptId !== requestedTakeId) {
           await clearPendingQuickReadIntent();
           return false;

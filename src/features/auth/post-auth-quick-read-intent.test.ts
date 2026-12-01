@@ -9,12 +9,13 @@ import {
 } from './post-auth-quick-read-intent';
 
 const identity = { clientAttemptId: 'take-one', quickReadIdempotencyKey: 'key-one' };
+const intent = { ...identity, localAudioUri: 'file:///saved.m4a', preAuthOwnerId: 'owner-one', createdAt: 1_000 };
 
 beforeEach(async () => { await AsyncStorage.clear(); });
 
 it('persists only the take identity and expires stale authorization', async () => {
-  await savePendingQuickReadIntent(identity, 1_000);
-  expect(await getPendingQuickReadIntent(2_000)).toEqual({ ...identity, createdAt: 1_000 });
+  await savePendingQuickReadIntent(identity, intent.localAudioUri, intent.preAuthOwnerId, 1_000);
+  expect(await getPendingQuickReadIntent(2_000)).toEqual(intent);
   expect(await getPendingQuickReadIntent(1_202_000)).toBeNull();
   await clearPendingQuickReadIntent();
   expect(await getPendingQuickReadIntent(2_000)).toBeNull();
@@ -22,7 +23,7 @@ it('persists only the take identity and expires stale authorization', async () =
 
 it('allows only the completed local take claimed by the current signed-in owner', () => {
   const input = {
-    intent: { ...identity, createdAt: 1_000 },
+    intent,
     currentIdentity: identity,
     currentAttemptId: identity.clientAttemptId,
     recordingCompleted: true,
@@ -38,8 +39,10 @@ it('allows only the completed local take claimed by the current signed-in owner'
     { currentAttemptId: 'take-two' },
     { recordingCompleted: false },
     { localAudioUri: null },
+    { localAudioUri: 'file:///different.m4a' },
     { claimedOwnerId: 'owner-two' },
     { sessionOwnerId: null },
+    { intent: { ...intent, preAuthOwnerId: 'different-owner' } },
     { intent: null },
   ]) expect(canResumeQuickReadAfterAuth({ ...input, ...changed })).toBe(false);
 });

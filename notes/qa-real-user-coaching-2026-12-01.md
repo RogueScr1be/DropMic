@@ -6,6 +6,6 @@ Risk: fixed anchors can sound less personal; the conservative exact-repeat gate 
 
 Follow-up: Claude integrates a same-prompt Free unscored practice CTA and reviews wording. Test on one naturally occurring 30-second result after rollout, without retrying an exhausted run. If quality regresses, redeploy the saved function version while retaining old results.
 
-App candidate: email verification now consumes the original upload intent for the same take and signed-in owner, the new Drop defaults to 30 seconds, the Flow pill shows no unconfirmed count, and the status bar explicitly returns to dark on cream. OTP input advertises iOS autofill. These client changes need a native TestFlight build and device acceptance.
+App candidate: email verification now consumes the original upload intent for the same take, audio and signed-in owner lineage; the new Drop defaults to 30 seconds; the Flow pill shows no unconfirmed count and reserves Start your Flow for a confirmed not-started state; the status bar explicitly returns to dark on cream. OTP input advertises iOS autofill. These client changes need a native TestFlight build and device acceptance.
 
 Still open: transactional email subject/body branding in Supabase Auth settings, Free unscored practice CTA, honest loader copy, meter design review, App Store subscription metadata, physical VoiceOver, and end-to-end OTP/Quick Read/Flow checks. The connected browser was unavailable in this environment, so none of those account settings were changed. No EAS build was created.

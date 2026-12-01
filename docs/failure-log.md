@@ -533,4 +533,4 @@
 
 - Symptom: OTP completion returned to the saved take without resuming its explicitly requested upload; a Free picker started on locked 60 seconds; absent Flow data was labeled Unavailable.
 - Root cause/category: client orchestration and default state. The auth claim callback only bound an attempt ID, the recording machine defaulted to 60 seconds, and a null Flow snapshot was presented as an error.
-- Guardrail: persist an expiring exact-take upload intent and resume only after matching owner claim and completed local recording checks. New takes begin at 30 seconds; the Flow pill shows no unconfirmed count. Focused tests cover identity mismatch, expiry, default duration and empty state.
+- Guardrail: persist an expiring exact-take/audio upload intent and resume only after matching owner lineage, claim and completed local recording checks. New takes begin at 30 seconds; the Flow pill shows no unconfirmed count. Focused tests cover identity mismatch, expiry, default duration and empty state.
