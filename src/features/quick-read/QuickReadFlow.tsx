@@ -523,7 +523,7 @@ export function QuickReadFlow({
             no longer mounted — not just while fully expanded, since it's
             still covering the status bar partway through the collapse too.
           */}
-          {scoreOverlayMounted && <StatusBar style="light" />}
+          <StatusBar style={scoreOverlayMounted ? 'light' : 'dark'} />
           <View style={styles.sheet}>
             <View style={[styles.header, { paddingTop: insets.top + spacing.lg }]}>
               <Text style={styles.kicker}>QUICK READ</Text>

@@ -25,6 +25,26 @@ export class ProviderAdapterError extends Error {
   }
 }
 
+export type TranscriptionResponseDiagnostic = 'invalid_json' | 'missing_text' | 'empty_text';
+
+export function parseTranscriptionResponseBody(
+  body: string,
+): { ok: true; text: string; rawLength: number } | { ok: false; reason: TranscriptionResponseDiagnostic } {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(body);
+  } catch {
+    return { ok: false, reason: 'invalid_json' };
+  }
+
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)
+    || !('text' in payload) || typeof payload.text !== 'string') {
+    return { ok: false, reason: 'missing_text' };
+  }
+  const text = payload.text.trim();
+  return text ? { ok: true, text, rawLength: payload.text.length } : { ok: false, reason: 'empty_text' };
+}
+
 export type TranscriptionAdapter = {
   model: string;
   transcribe: (audio: Blob, path: string) => Promise<string>;

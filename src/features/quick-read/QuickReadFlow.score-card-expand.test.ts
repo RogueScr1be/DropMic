@@ -1,4 +1,5 @@
 import React from 'react';
+import { StatusBar } from 'expo-status-bar';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -129,9 +130,11 @@ describe('QuickReadFlow: score card collapsed/expanded lifecycle', () => {
 
     act(() => { renderer.root.findByProps({ testID: 'score-card-collapsed' }).props.onPress(); });
     expect(renderer.root.findAllByProps({ testID: 'score-card-expanded-overlay' }).length).toBeGreaterThan(0);
+    expect(renderer.root.findByType(StatusBar).props.style).toBe('light');
 
     act(() => { renderer.root.findByProps({ testID: 'score-card-collapse' }).props.onPress(); });
     expect(renderer.root.findAllByProps({ testID: 'score-card-expanded-overlay' }).length).toBe(0);
+    expect(renderer.root.findByType(StatusBar).props.style).toBe('dark');
 
     // Purely presentational — expanding/collapsing never re-requests a Quick Read.
     expect(mockedStart).toHaveBeenCalledTimes(1);

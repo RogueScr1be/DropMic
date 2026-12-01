@@ -20,6 +20,7 @@ import type { UnclaimedAttempt } from './auth-recovery';
 
 export function SignupFlow({
   attempt,
+  autoResumeUpload = false,
   mode = 'conversion',
   onAttemptClaimed,
   onClose,
@@ -28,6 +29,7 @@ export function SignupFlow({
   visible,
 }: {
   attempt: UnclaimedAttempt | null;
+  autoResumeUpload?: boolean;
   mode?: 'conversion' | 'sign-in';
   onAttemptClaimed?: (claim: { serverAttemptId: string; clientAttemptId: string; ownerId: string }) => void;
   onClose: () => void;
@@ -217,7 +219,9 @@ export function SignupFlow({
               <Text accessibilityRole="header" style={styles.title}>{isPostRecordingConversion ? 'Join DropMic' : 'Returning to DropMic?'}</Text>
               <Text style={styles.body}>
                 {isPostRecordingConversion
-                  ? 'Improve your speaking and social skills, 60 seconds at a time. Ready for your first Read?'
+                  ? autoResumeUpload
+                    ? 'You asked to upload this saved Drop for Quick Read. After your code is verified, the upload starts automatically. Your recording stays on this device if setup fails.'
+                    : 'Practice speaking with a saved Drop. Ready for your first Quick Read?'
                   : 'Sign in before recording so new Drops attach to your existing account.'}
               </Text>
               <FlowButton label={isPostRecordingConversion ? 'Sign Up' : 'Create a new account'} onPress={() => setStep('email')} />
@@ -229,7 +233,7 @@ export function SignupFlow({
             <>
               <Text accessibilityRole="header" style={styles.title}>{activeStep === 'email' ? 'Where should we send the code?' : 'Welcome back.'}</Text>
               <Text style={styles.body}>{activeStep === 'email' ? 'We use a one-time code. No password required.' : 'Enter the email on your DropMic account.'}</Text>
-              <TextInput autoCapitalize="none" autoComplete="email" autoCorrect={false} keyboardType="email-address" onChangeText={setEmail} placeholder="you@example.com" style={styles.input} value={email} />
+              <TextInput autoCapitalize="none" autoComplete="email" autoCorrect={false} keyboardType="email-address" onChangeText={setEmail} placeholder="you@example.com" style={styles.input} textContentType="emailAddress" value={email} />
               <FlowButton disabled={busy} label={busy ? 'Sending code…' : 'Send email code'} onPress={sendCode} />
               <FlowButton label="Back" onPress={() => setStep('explanation')} secondary />
             </>
@@ -241,7 +245,7 @@ export function SignupFlow({
                 <>
                   <Text accessibilityRole="header" style={styles.title}>Enter your code.</Text>
                   <Text style={styles.body}>We sent a one-time code to {email}. Your local take stays recoverable if the code expires.</Text>
-                  <TextInput autoCapitalize="none" autoCorrect={false} keyboardType="number-pad" onChangeText={setOtp} placeholder="123456" style={styles.input} value={otp} />
+                  <TextInput autoCapitalize="none" autoComplete="one-time-code" autoCorrect={false} keyboardType="number-pad" onChangeText={setOtp} placeholder="123456" style={styles.input} textContentType="oneTimeCode" value={otp} />
                   <FlowButton disabled={busy || otp.trim().length < 4} label={busy ? 'Checking code…' : 'Verify code'} onPress={verifyCode} />
                   {isDevTestLoginEnabled() && <FlowButton label="Use Dev Test Account" onPress={() => setDevLoginOpen(true)} secondary />}
                   <FlowButton label="Back" onPress={() => setStep(activeStep === 'otp' ? 'email' : 'sign_in_email')} secondary />
@@ -261,8 +265,12 @@ export function SignupFlow({
 
           {activeStep === 'complete' && (
             <>
-              <Text accessibilityRole="header" style={styles.title}>Your Quick Read is ready.</Text>
-              <Text style={styles.body}>{attempt ? 'This take is attached to your account. Your recording remains on this device until you approve the Quick Read upload.' : 'Your account is ready. New recordings can attach to this sign-in.'}</Text>
+              <Text accessibilityRole="header" style={styles.title}>Your account is ready.</Text>
+              <Text style={styles.body}>{attempt
+                ? autoResumeUpload
+                  ? 'Your approved Quick Read upload is starting. Your saved recording stays on this device.'
+                  : 'This take is attached to your account. Your recording remains on this device until you approve the Quick Read upload.'
+                : 'Your account is ready. New recordings can attach to this sign-in.'}</Text>
               <FlowButton label="Done" onPress={close} />
               <FlowButton label="Sign out" onPress={handleSignOut} secondary />
               {!deleteConfirmation ? (

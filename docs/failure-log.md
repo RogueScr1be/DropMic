@@ -521,3 +521,16 @@
 - Symptom: App Store Connect rejected the successful `cffddfb` archive because iOS `1.0.0 (7)` was already used.
 - Root cause/category: release tooling. A GitHub build from `app.json` buildNumber 6 incremented to 7 without committing that increment back to the source commit.
 - Guardrail: explicitly use local versioning, advance the checked-in seed, and check the resulting artifact number against Apple's last used number before relying on auto-submit. No public release occurred.
+
+## Quick Read contradicted its own repetition finding (2026-12-01)
+
+- Symptom: a 30-second result said no repetition was evident, then instructed the user to remove a repeated idea for exactly 60 seconds.
+- Root cause/category: server coaching contract. The selected rubric criterion's provider-authored rationale was displayed beside a fixed 60-second drill, with no check that the rationale agreed with the score, evidence, or available duration.
+- Guardrail: derive strength, fix, and duration-neutral drill from the same server-side rubric score; use a verified transcript span before naming a fix, and require a distinct repeated four-word phrase before selecting repetition. If support is insufficient, offer a clearly labeled future challenge. Tests cover contradictory, supported, and missing evidence; the base score remains unchanged.
+- Limit: an exact repeated phrase does not prove the entire assessment is semantically correct. Monitor future content-free diagnostic rates and review coaching quality through consented QA, without logging speech or transcript text.
+
+## Post-code intent lost and first-use state misrepresented (2026-12-01)
+
+- Symptom: OTP completion returned to the saved take without resuming its explicitly requested upload; a Free picker started on locked 60 seconds; absent Flow data was labeled Unavailable.
+- Root cause/category: client orchestration and default state. The auth claim callback only bound an attempt ID, the recording machine defaulted to 60 seconds, and a null Flow snapshot was presented as an error.
+- Guardrail: persist an expiring exact-take/audio upload intent and resume only after matching owner lineage, claim and completed local recording checks. New takes begin at 30 seconds; the Flow pill shows no unconfirmed count. Focused tests cover identity mismatch, expiry, default duration and empty state.

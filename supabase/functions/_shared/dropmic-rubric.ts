@@ -59,22 +59,22 @@ export function calculateRubricDimensionScores(scores: RubricScoreMap): RubricDi
 }
 
 export const RUBRIC_DRILLS: Record<RubricCriterionId, string> = {
-  main_message: 'Take Two: state your main point in the first sentence, then support it for exactly 60 seconds.',
-  task_alignment: 'Take Two: answer the prompt directly in your first sentence, then support that answer for exactly 60 seconds.',
-  understandable_meaning: 'Take Two: explain one idea with plain, complete sentences for exactly 60 seconds.',
-  internal_consistency: 'Take Two: state one position and explain how each reason fits it for exactly 60 seconds.',
-  orientation: 'Take Two: open with the context a listener needs, then develop your point for exactly 60 seconds.',
-  progression: 'Take Two: explain one idea, then build to its result in a clear order for exactly 60 seconds.',
-  connections: 'Take Two: connect each reason or example to your main point for exactly 60 seconds.',
-  completion: 'Take Two: finish by resolving your main thought in one clear closing sentence within 60 seconds.',
-  concrete_detail: 'Take Two: include one relevant real example or observation and develop it for exactly 60 seconds.',
-  support: 'Take Two: support your main claim with one relevant reason or example for exactly 60 seconds.',
-  explanation: 'Take Two: after your example, explain how it supports your point for exactly 60 seconds.',
-  sufficient_development: 'Take Two: develop one point with a reason and explanation for exactly 60 seconds.',
-  relevant_content: 'Take Two: keep each sentence connected to your main point for exactly 60 seconds.',
-  repetition: 'Take Two: remove one repeated idea and use that time to develop a new reason for exactly 60 seconds.',
-  economy_of_wording: 'Take Two: express your point in direct phrases and develop it for exactly 60 seconds.',
-  focus: 'Take Two: choose one main thread and resolve it within exactly 60 seconds.',
+  main_message: 'On your next Drop, state your main point early, then support it with one reason.',
+  task_alignment: 'On your next Drop, answer the prompt directly before adding a reason.',
+  understandable_meaning: 'On your next Drop, explain one idea using plain, complete sentences.',
+  internal_consistency: 'On your next Drop, state one position and show how each reason fits it.',
+  orientation: 'On your next Drop, open with the context a listener needs.',
+  progression: 'On your next Drop, explain one idea, then build to its result in a clear order.',
+  connections: 'On your next Drop, connect each reason or example to your main point.',
+  completion: 'On your next Drop, resolve your main thought in one closing sentence.',
+  concrete_detail: 'On your next Drop, develop one relevant example or observation.',
+  support: 'On your next Drop, support your main claim with one relevant reason or example.',
+  explanation: 'On your next Drop, explain how your example supports your point.',
+  sufficient_development: 'On your next Drop, develop one point with a reason and explanation.',
+  relevant_content: 'On your next Drop, keep each sentence connected to your main point.',
+  repetition: 'On your next Drop, replace one repeated phrase with a new supporting detail.',
+  economy_of_wording: 'On your next Drop, shorten one phrase without losing its meaning.',
+  focus: 'On your next Drop, choose one main thread and resolve it.',
 };
 
 export type TaskMode = 'cold_take' | 'freestyle' | 'interview_basics' | 'student_basics' | 'challenge_response' | 'unknown';
@@ -105,16 +105,34 @@ const COACHING_PRIORITY: readonly RubricCriterionId[] = [
   'focus', 'repetition', 'economy_of_wording',
 ];
 
-export function summarizeRubric(assessment: RubricAssessment) {
+function hasRepeatedFourWordPhrase(transcript: string): boolean {
+  const words = (transcript.toLocaleLowerCase('en').match(/[\p{L}\p{N}]+/gu) ?? []);
+  const firstPosition = new Map<string, number>();
+  for (let index = 0; index + 4 <= words.length; index += 1) {
+    const phrase = words.slice(index, index + 4).join(' ');
+    const first = firstPosition.get(phrase);
+    if (first !== undefined && index - first >= 4) return true;
+    if (first === undefined) firstPosition.set(phrase, index);
+  }
+  return false;
+}
+
+export function summarizeRubric(assessment: RubricAssessment, transcript = '') {
   const scores = Object.fromEntries(RUBRIC_CRITERION_IDS.map((id) => [id, assessment[id].score])) as RubricScoreMap;
   const dimensionScores = calculateRubricDimensionScores(scores);
   const totalPoints = RUBRIC_CRITERION_IDS.reduce((sum, id) => sum + scores[id], 0);
-  const selectedFix = scores.task_alignment === 0
-    ? 'task_alignment'
-    : scores.main_message === 0
-      ? 'main_message'
-      : [...COACHING_PRIORITY].sort((a, b) => scores[a] - scores[b] || COACHING_PRIORITY.indexOf(a) - COACHING_PRIORITY.indexOf(b))[0];
-  const hasWeakness = scores[selectedFix] < 2;
+  const orderedFixes = [...COACHING_PRIORITY].sort((a, b) => {
+    if (a === 'task_alignment' && scores[a] === 0) return -1;
+    if (b === 'task_alignment' && scores[b] === 0) return 1;
+    if (a === 'main_message' && scores[a] === 0) return -1;
+    if (b === 'main_message' && scores[b] === 0) return 1;
+    return scores[a] - scores[b] || COACHING_PRIORITY.indexOf(a) - COACHING_PRIORITY.indexOf(b);
+  });
+  // A model rationale can contradict its own score. Use the server's anchor
+  // for the selected fix, and do not assert a problem without a verified span.
+  const selectedFix = orderedFixes.find((id) =>
+    scores[id] < 2 && assessment[id].evidence.trim() &&
+    (id !== 'repetition' || hasRepeatedFourWordPhrase(transcript))) ?? null;
   const strength = [...RUBRIC_CRITERION_IDS]
     .sort((a, b) => scores[b] - scores[a] || RUBRIC_CRITERION_IDS.indexOf(a) - RUBRIC_CRITERION_IDS.indexOf(b))[0];
   return {
@@ -126,9 +144,15 @@ export function summarizeRubric(assessment: RubricAssessment) {
     taskMet: scores.task_alignment > 0,
     scoreAvailable: scores.task_alignment > 0,
     strengthCriterion: strength,
-    fixCriterion: hasWeakness ? selectedFix : null,
-    strength: assessment[strength].rationale,
-    improvement: hasWeakness ? assessment[selectedFix].rationale : 'You met the core communication anchors; now try a useful counterpoint without losing your main thread.',
-    nextDrill: hasWeakness ? RUBRIC_DRILLS[selectedFix] : 'Take Two: add one useful counterpoint, connect it to your main point, and finish within exactly 60 seconds.',
+    fixCriterion: selectedFix,
+    strength: scores[strength] === 2
+      ? RUBRIC_ANCHORS[strength].two
+      : 'No specific strength was verified for this read. Your saved Drop is available to practice again.',
+    improvement: selectedFix
+      ? RUBRIC_ANCHORS[selectedFix][scores[selectedFix] === 0 ? 'zero' : 'one']
+      : 'No specific improvement was verified for this read. Try one new challenge on your next Drop.',
+    nextDrill: selectedFix
+      ? RUBRIC_DRILLS[selectedFix]
+      : 'On your next Drop, add one useful counterpoint and connect it to your main point.',
   };
 }
