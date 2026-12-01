@@ -1,5 +1,19 @@
 # Decision log
 
+## 2026-11-30 — Refresh the core Solari prompts and randomize New Drop
+
+### Context and decision
+
+The owner supplied 19 contemporary prompts sized for the five-row Solari board. Replace the 20-prompt free core catalog and draw uniformly from the remaining prompts on each New Drop. Keep Skill Pack progression deliberate. Preserve all legacy IDs in the server's task-prompt map so old clients, Saved Drops, attempts, and challenge links retain their original Quick Read context.
+
+### Alternatives and tradeoffs
+
+Continuing the timestamp-modulo selection produces a repeatable, uneven sequence. Removing legacy server IDs would simplify the map but strip old attempts of their known task context. A client-only catalog update would make new prompt IDs unknown to the deployed Quick Read function. The chosen client and server map change adds no table, query, storage object, RLS policy, or new SDK; its monthly infrastructure cost delta is $0, apart from ordinary Quick Reads that users explicitly request. No quota or provider call is added.
+
+### Rollout and revisit trigger
+
+Deploy the new task-prompt mapping in the live-derived Quick Read package before distributing a TestFlight build containing the catalog. Rollback of the app leaves the old server mapping intact. Revisit if a curated mode requires sequential practice or if the board's five-row layout changes. Confirm all prompt text fits without truncation before each catalog update.
+
 ## 2026-07-18 — Cloud batch transcription after explicit consent
 
 MicDrop will use cloud batch transcription after explicit user analysis consent rather than requiring on-device transcription for every MVP platform.

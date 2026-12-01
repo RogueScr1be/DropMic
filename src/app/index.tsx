@@ -1452,7 +1452,7 @@ function DropMicMainScreen() {
       micFlowCompletionRef.current = null;
       setTopic((currentTopic) => activePackContent && activePackId === activePackContent.id
         ? selectNextPackTopic(activePackContent, currentTopic.id, Date.now() + revealKey + 1)
-        : selectNextTopic(currentTopic.id, Date.now() + revealKey + 1));
+        : selectNextTopic(currentTopic.id));
       setRevealKey((currentKey) => currentKey + 1);
       setTakeTwoBaselineRunId(null);
       setActionError(null);
@@ -1477,10 +1477,10 @@ function DropMicMainScreen() {
   const chooseFreeTopic = useCallback(() => {
     setActivePackId(null);
     setActivePackContent(null);
-    setTopic((currentTopic) => selectNextTopic(currentTopic.id, Date.now() + revealKey + 1));
+    setTopic((currentTopic) => selectNextTopic(currentTopic.id));
     setRevealKey((currentKey) => currentKey + 1);
     setPhase('topic_reveal');
-  }, [revealKey]);
+  }, []);
 
   const beginTakeTwo = useCallback((baselineRunId: string) => {
     if (!baselineRunId || takeTwoStartInFlight.current) {

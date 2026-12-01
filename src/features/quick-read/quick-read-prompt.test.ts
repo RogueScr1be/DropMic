@@ -29,6 +29,7 @@ describe('DropMic rubric provider prompt', () => {
     for (const topic of TOPIC_CATALOG) {
       expect(getCoreTaskPrompt(topic.id)).toBe(topic.prompt);
     }
+    expect(getCoreTaskPrompt('past-or-future')).toBe('Would you rather visit the past or future?');
     expect(getCoreTaskPrompt('unknown-pack-prompt')).toBeNull();
   });
 
