@@ -7,6 +7,7 @@ import Reanimated, { Extrapolation, interpolate, runOnJS, useAnimatedStyle, useS
 import { isCurrentTake } from './attempt-identity';
 import { calculateDropScore } from './drop-score';
 import { canOfferPracticeFix } from './practice-fix-journey';
+import { hasVerifiedFix, planResultCtas } from './practice-fix';
 import { ScoreReveal, type ScoreDimension } from './ScoreReveal';
 import { TakeSelector, type TakeSelectorModel } from './TakeSelector';
 import { TakeTwoCompare } from './TakeTwoCompare';
@@ -61,8 +62,8 @@ export function QuickReadFlow({
   onClose: (options?: { preserveTakeTwoBaseline?: boolean }) => void;
   onShow?: () => void;
   onOpenPlus?: () => void;
-  /** Free-only: starts a separate unscored 30s practice take for the given drill cue. */
-  onPracticeFix?: (cue: string) => void;
+  /** Free-only unscored continuation, bound to the result's captured take. */
+  onPracticeFix?: (cue: string, sourceTakeId: string) => void;
   onTakeTwo?: (baselineRunId: string) => void;
   /** Prompt category from the topic catalog, shown inside the score ring. */
   category?: string | null;
@@ -135,6 +136,7 @@ export function QuickReadFlow({
   const runInFlight = useRef(false);
   const autoStartHandled = useRef(false);
   const takeTwoInFlight = useRef(false);
+  const practiceFixInFlight = useRef(false);
   const shareInFlight = useRef(false);
   const onCloseRef = useRef(onClose);
   const sessionIdentity = useRef<{ initialized: boolean; userId: string | null }>({ initialized: false, userId: null });
@@ -477,6 +479,15 @@ export function QuickReadFlow({
     onTakeTwo(currentRunId);
   };
 
+  const startPracticeFix = () => {
+    if (!currentResult || !hasVerifiedFix(currentResult.nextDrill) || !onPracticeFix || practiceFixInFlight.current) {
+      return;
+    }
+    practiceFixInFlight.current = true;
+    requestGeneration.current += 1;
+    onPracticeFix(currentResult.nextDrill, takeId);
+  };
+
   const shareResult = async () => {
     if (!currentResult || !prompt || shareInFlight.current) return;
     shareInFlight.current = true;
@@ -641,42 +652,55 @@ export function QuickReadFlow({
               {plusEligible && currentResult.rubricVersion && !currentResult.rubricEvidence && (
                 <FeedbackCard label="PLUS SCORE DETAILS" text="Verified transcript excerpts are unavailable for this read. Your scores and coaching are still available." />
               )}
-              {/* One upsell, not two: a Free/anonymous user used to see this generic
-                  "Unlock full Quick Read with Plus" button immediately followed by a
-                  second "Take Two locked for Plus" card with its OWN "Unlock Take Two
-                  with Plus" button — two back-to-back upgrade CTAs right before Share/
-                  Done. Both benefits now live in one card with a single CTA. */}
-              {plusEligibilityResolved && !plusEligible && onOpenPlus && (
-                <View accessibilityLabel="Go deeper with DropMic Plus" style={styles.takeTwoCard} testID="plus-upsell-cta">
-                  <Text accessibilityRole="header" style={styles.takeTwoTitle}>Go Deeper with DropMic Plus</Text>
-                  <Text style={styles.takeTwoBody}>
-                    {!takeTwoBaselineRunId && currentRunId
-                      ? 'Unlock your full Quick Read breakdown and Take Two comparisons.'
-                      : 'Unlock your full Quick Read breakdown.'}
-                  </Text>
-                  <FlowButton label="Unlock DropMic Plus" onPress={onOpenPlus} />
-                </View>
-              )}
-              {onPracticeFix && canOfferPracticeFix({
-                nextDrill: currentResult.nextDrill,
-                plusEligibilityResolved,
-                plusEligible,
-                takeTwoBaselineRunId,
-              }) && (
-                <View accessibilityLabel="Practice this fix" style={styles.takeTwoCard} testID="practice-fix-cta">
-                  <Text accessibilityRole="header" style={styles.takeTwoTitle}>Practice This Fix</Text>
-                  <Text style={styles.takeTwoBody}>{currentResult.nextDrill}</Text>
-                  <Text style={styles.practiceFixNote}>A quick, unscored 30-second replay. It will not use a Quick Read or start Take Two.</Text>
-                  <FlowButton label="Practice this fix" onPress={() => onPracticeFix(currentResult.nextDrill)} secondary />
-                </View>
-              )}
-              {!takeTwoBaselineRunId && currentRunId && plusEligibilityResolved && plusEligible && (
-                <View accessibilityLabel="Take Two invitation" style={styles.takeTwoCard} testID="take-two-cta">
-                  <Text accessibilityRole="header" style={styles.takeTwoTitle}>Take Two</Text>
-                  <Text style={styles.takeTwoBody}>Try the same prompt again and compare.</Text>
-                  <FlowButton label="Take Two" onPress={startTakeTwo} />
-                </View>
-              )}
+              {/* One result-screen CTA hierarchy, governed by a single pure function
+                  (practice-fix.ts's planResultCtas) so these three cards can never
+                  contradict each other. Free gets a direct, free, unscored
+                  continuation tied to its own verified fix ("Practice this fix");
+                  Plus keeps the existing scored Take Two instead — never both. */}
+              {(() => {
+                const ctaPlan = planResultCtas({
+                  currentRunId,
+                  nextDrill: currentResult.nextDrill,
+                  hasTakeTwoBaseline: Boolean(takeTwoBaselineRunId),
+                  plusEligibilityResolved,
+                  plusEligible,
+                });
+                const practiceFixAvailable = Boolean(onPracticeFix && canOfferPracticeFix({
+                  nextDrill: currentResult.nextDrill,
+                  plusEligibilityResolved,
+                  plusEligible,
+                  takeTwoBaselineRunId,
+                }));
+                return (
+                  <>
+                    {ctaPlan.showPracticeFix && practiceFixAvailable && onPracticeFix && (
+                      <View accessibilityLabel="Practice this fix" style={styles.takeTwoCard} testID="practice-fix-cta">
+                        <Text accessibilityRole="header" style={styles.takeTwoTitle}>Practice This Fix</Text>
+                        <Text style={styles.takeTwoBody}>A free, unscored 30-second redo on the same prompt, with one cue to try: “{currentResult.nextDrill}”</Text>
+                        <FlowButton label="Practice This Fix" onPress={startPracticeFix} />
+                      </View>
+                    )}
+                    {ctaPlan.showPlusUpsell && onOpenPlus && (
+                      <View accessibilityLabel="Go deeper with DropMic Plus" style={styles.takeTwoCard} testID="plus-upsell-cta">
+                        <Text accessibilityRole="header" style={styles.takeTwoTitle}>Go Deeper with DropMic Plus</Text>
+                        <Text style={styles.takeTwoBody}>
+                          {!takeTwoBaselineRunId && currentRunId
+                            ? 'Unlock your full Quick Read breakdown and Take Two comparisons.'
+                            : 'Unlock your full Quick Read breakdown.'}
+                        </Text>
+                        <FlowButton label="Unlock DropMic Plus" onPress={onOpenPlus} />
+                      </View>
+                    )}
+                    {ctaPlan.showTakeTwo && (
+                      <View accessibilityLabel="Take Two invitation" style={styles.takeTwoCard} testID="take-two-cta">
+                        <Text accessibilityRole="header" style={styles.takeTwoTitle}>Take Two</Text>
+                        <Text style={styles.takeTwoBody}>Try the same prompt again and compare.</Text>
+                        <FlowButton label="Take Two" onPress={startTakeTwo} />
+                      </View>
+                    )}
+                  </>
+                );
+              })()}
               {takeTwoBaselineRunId && (
                 <>
                   <TakeTwoComparisonView

@@ -7,6 +7,7 @@ import { useAuthFlowStore } from '@/features/auth/auth-flow-store';
 import { clearUnclaimedAttempt, getUnclaimedAttempt, saveAndVerifyUnclaimedAttempt, type UnclaimedAttempt } from '@/features/auth/auth-recovery';
 import { canResumeQuickReadAfterAuth, clearPendingQuickReadIntent, getPendingQuickReadIntent, savePendingQuickReadIntent } from '@/features/auth/post-auth-quick-read-intent';
 import { findRecoverableQuickReadTake } from '@/features/auth/post-auth-quick-read-recovery';
+import { canBeginPracticeFix } from '@/features/quick-read/practice-fix';
 import { claimChallengeAttempt, claimUnclaimedAttempt, getOwnedAttemptId, getSession } from '@/features/auth/auth-service';
 import { isSupabaseConfigured, supabase } from '@/features/auth/auth-client';
 import { useCompletionBell } from '@/features/completion/completion-sound';
@@ -1634,9 +1635,16 @@ function DropMicMainScreen() {
   // never triggers compareTakeTwo, an automatic upload, or a Quick Read spend.
   // Reuses beginNewTake/persistLocalCompletedTake verbatim so the existing
   // saved-take limit and owner/take identity guards apply unchanged.
-  const beginPracticeFix = useCallback((cue: string) => {
+  const beginPracticeFix = useCallback((cue: string, sourceTakeId?: string) => {
     const trimmedCue = cue.trim();
     if (!trimmedCue || practiceFixStartInFlight.current) {
+      return;
+    }
+    if (sourceTakeId && !canBeginPracticeFix({
+      currentTakeId: takeIdentityLifecycleRef.current.identity.clientAttemptId,
+      requestTakeId: sourceTakeId,
+    })) {
+      setActionError('This result is no longer the active take. Return to its Saved Drop to practice this fix.');
       return;
     }
     practiceFixStartInFlight.current = true;
