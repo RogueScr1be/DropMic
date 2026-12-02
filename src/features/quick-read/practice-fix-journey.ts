@@ -1,5 +1,6 @@
 import { createTakeIdentity, type TakeIdentity } from './attempt-identity';
 import type { RecordingDuration } from '@/features/recording/recording-machine';
+import { GENERIC_FALLBACK_NEXT_DRILL } from '../../../supabase/functions/_shared/dropmic-rubric';
 
 export const PRACTICE_FIX_DURATION_SECONDS: RecordingDuration = 30;
 
@@ -26,7 +27,10 @@ export function createPracticeFixTake(input: {
 /**
  * Free users only: Plus keeps scored Take Two instead. Gated on an in-progress
  * baseline (Take Two already owns that slot) and on there being an actual
- * server-verified drill to practice — never offered from a stale/local guess.
+ * server-verified drill to practice — never offered from a stale/local guess,
+ * and never for the server's own generic fallback text (no criterion scored
+ * low enough with verified evidence to anchor a personalized fix), which is
+ * not "one supported improvement cue" even though it is non-empty.
  */
 export function canOfferPracticeFix(input: {
   nextDrill: string | null;
@@ -39,6 +43,7 @@ export function canOfferPracticeFix(input: {
     !input.plusEligible &&
     !input.takeTwoBaselineRunId &&
     input.nextDrill &&
-    input.nextDrill.trim().length > 0,
+    input.nextDrill.trim().length > 0 &&
+    input.nextDrill.trim() !== GENERIC_FALLBACK_NEXT_DRILL,
   );
 }
