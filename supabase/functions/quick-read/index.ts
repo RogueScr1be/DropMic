@@ -21,6 +21,7 @@ import { getCoreTaskPrompt } from '../_shared/dropmic-task-prompts.ts';
 import type { DurationProfile, TaskMode } from '../_shared/dropmic-rubric.ts';
 import {
   createDeterministicTestAdapters,
+  parseTranscriptionResponseBody,
   ProviderAdapterError,
   type FeedbackAdapter,
   type TestFaultMode,
@@ -38,7 +39,7 @@ import {
 const AUDIO_BUCKET = 'quick-read-audio';
 const TRANSCRIPTION_MODEL = 'gpt-4o-mini-transcribe';
 const FEEDBACK_MODEL = 'gpt-5-nano';
-const ANALYSIS_VERSION = 'd3a.2';
+const ANALYSIS_VERSION = 'd3a.3';
 const PROVIDER_TIMEOUT_MS = 45_000;
 
 type AnalysisRun = {
@@ -160,14 +161,15 @@ async function transcribeAudio(audio: Blob, path: string, apiKey: string) {
     );
   }
 
-  const payload = await response.json().catch(() => null) as { text?: unknown } | null;
-  if (!payload || typeof payload.text !== 'string' || payload.text.trim().length === 0) {
+  const parsed = parseTranscriptionResponseBody(await response.text().catch(() => ''));
+  if (!parsed.ok) {
+    console.warn('transcription_response_rejected', { reason: parsed.reason });
     throw new ProviderAdapterError('invalid_transcription_response', false);
   }
-  if (payload.text.length > 200_000) {
+  if (parsed.rawLength > 200_000) {
     throw new ProviderAdapterError('transcript_too_large', false);
   }
-  return payload.text.trim();
+  return parsed.text;
 }
 
 async function analyzeTranscript(transcript: string, context: QuickReadScoringContext, apiKey: string) {

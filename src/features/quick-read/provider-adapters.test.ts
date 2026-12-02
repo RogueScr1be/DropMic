@@ -2,6 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 
 import {
   createDeterministicTestAdapters,
+  parseTranscriptionResponseBody,
   ProviderAdapterError,
 } from '../../../supabase/functions/_shared/provider-adapters';
 
@@ -10,6 +11,12 @@ const context = { mode: 'cold_take' as const, duration: 30 as const, taskPrompt:
 const audio = new Blob(['test-audio'], { type: 'audio/wav' });
 
 describe('R0D-C deterministic provider adapters', () => {
+  it('classifies malformed, missing and empty transcription without logging content', () => {
+    expect(parseTranscriptionResponseBody('{private text')).toEqual({ ok: false, reason: 'invalid_json' });
+    expect(parseTranscriptionResponseBody('{"other":"secret"}')).toEqual({ ok: false, reason: 'missing_text' });
+    expect(parseTranscriptionResponseBody('{"text":"   "}')).toEqual({ ok: false, reason: 'empty_text' });
+    expect(parseTranscriptionResponseBody('{"text":"  one line  "}')).toEqual({ ok: true, text: 'one line', rawLength: 12 });
+  });
   it('returns the deterministic success contract', async () => {
     const adapters = createDeterministicTestAdapters({
       transcription: 'SUCCESS',

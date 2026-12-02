@@ -6,6 +6,7 @@ import Reanimated, { Extrapolation, interpolate, runOnJS, useAnimatedStyle, useS
 
 import { isCurrentTake } from './attempt-identity';
 import { calculateDropScore } from './drop-score';
+import { canOfferPracticeFix } from './practice-fix-journey';
 import { ScoreReveal, type ScoreDimension } from './ScoreReveal';
 import { TakeSelector, type TakeSelectorModel } from './TakeSelector';
 import { TakeTwoCompare } from './TakeTwoCompare';
@@ -39,6 +40,7 @@ export function QuickReadFlow({
   idempotencyKey,
   onClose,
   onOpenPlus,
+  onPracticeFix,
   onTakeTwo,
   category,
   prompt,
@@ -57,6 +59,8 @@ export function QuickReadFlow({
   idempotencyKey: string;
   onClose: (options?: { preserveTakeTwoBaseline?: boolean }) => void;
   onOpenPlus?: () => void;
+  /** Free-only: starts a separate unscored 30s practice take for the given drill cue. */
+  onPracticeFix?: (cue: string) => void;
   onTakeTwo?: (baselineRunId: string) => void;
   /** Prompt category from the topic catalog, shown inside the score ring. */
   category?: string | null;
@@ -523,7 +527,7 @@ export function QuickReadFlow({
             no longer mounted — not just while fully expanded, since it's
             still covering the status bar partway through the collapse too.
           */}
-          {scoreOverlayMounted && <StatusBar style="light" />}
+          <StatusBar style={scoreOverlayMounted ? 'light' : 'dark'} />
           <View style={styles.sheet}>
             <View style={[styles.header, { paddingTop: insets.top + spacing.lg }]}>
               <Text style={styles.kicker}>QUICK READ</Text>
@@ -635,6 +639,19 @@ export function QuickReadFlow({
                       : 'Unlock your full Quick Read breakdown.'}
                   </Text>
                   <FlowButton label="Unlock DropMic Plus" onPress={onOpenPlus} />
+                </View>
+              )}
+              {onPracticeFix && canOfferPracticeFix({
+                nextDrill: currentResult.nextDrill,
+                plusEligibilityResolved,
+                plusEligible,
+                takeTwoBaselineRunId,
+              }) && (
+                <View accessibilityLabel="Practice this fix" style={styles.takeTwoCard} testID="practice-fix-cta">
+                  <Text accessibilityRole="header" style={styles.takeTwoTitle}>Practice This Fix</Text>
+                  <Text style={styles.takeTwoBody}>{currentResult.nextDrill}</Text>
+                  <Text style={styles.practiceFixNote}>A quick, unscored 30-second replay. It will not use a Quick Read or start Take Two.</Text>
+                  <FlowButton label="Practice this fix" onPress={() => onPracticeFix(currentResult.nextDrill)} secondary />
                 </View>
               )}
               {!takeTwoBaselineRunId && currentRunId && plusEligibilityResolved && plusEligible && (
@@ -919,6 +936,7 @@ const styles = StyleSheet.create({
   takeTwoCard: { backgroundColor: colors.surfaceMuted, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, gap: spacing.sm + spacing.xs, padding: spacing.lg },
   takeTwoTitle: { color: colors.ink, fontFamily: typography.displayFamily, fontSize: 26, fontWeight: '700', lineHeight: 32 },
   takeTwoBody: { color: colors.muted, fontSize: 15, lineHeight: 22 },
+  practiceFixNote: { color: colors.muted, fontSize: 12, fontStyle: 'italic', lineHeight: 17 },
   comparisonNotice: { backgroundColor: colors.dangerSoft, borderRadius: radii.md, gap: spacing.sm, padding: spacing.lg },
   button: { alignItems: 'center', backgroundColor: colors.coral, borderRadius: radii.md, justifyContent: 'center', minHeight: 54, paddingHorizontal: spacing.lg },
   secondaryButton: { backgroundColor: 'transparent', borderColor: colors.border, borderWidth: 1 },

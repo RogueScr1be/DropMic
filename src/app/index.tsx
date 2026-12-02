@@ -5,6 +5,7 @@ import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { SignupFlow } from '@/features/auth/SignupFlow';
 import { useAuthFlowStore } from '@/features/auth/auth-flow-store';
 import { clearUnclaimedAttempt, getUnclaimedAttempt, saveAndVerifyUnclaimedAttempt, type UnclaimedAttempt } from '@/features/auth/auth-recovery';
+import { canResumeQuickReadAfterAuth, clearPendingQuickReadIntent, getPendingQuickReadIntent, savePendingQuickReadIntent } from '@/features/auth/post-auth-quick-read-intent';
 import { claimChallengeAttempt, claimUnclaimedAttempt, getOwnedAttemptId, getSession } from '@/features/auth/auth-service';
 import { isSupabaseConfigured, supabase } from '@/features/auth/auth-client';
 import { useCompletionBell } from '@/features/completion/completion-sound';
@@ -87,6 +88,7 @@ import {
   type TakeIdentity,
   type TakeIdentityLifecycle,
 } from '@/features/quick-read/attempt-identity';
+import { createPracticeFixTake, PRACTICE_FIX_DURATION_SECONDS } from '@/features/quick-read/practice-fix-journey';
 import { createTakeTwoTake } from '@/features/quick-read/take-two-journey';
 import { useLocalAudioRecorder } from '@/features/recording/use-local-audio-recorder';
 import { HoldToCancel } from '@/features/recording/HoldToCancel';
@@ -195,6 +197,8 @@ function DropMicMainScreen() {
   const [authFlowMode, setAuthFlowMode] = useState<'conversion' | 'sign-in'>('conversion');
   const [isQuickReadVisible, setIsQuickReadVisible] = useState(false);
   const [quickReadAutoStart, setQuickReadAutoStart] = useState(false);
+  const [postAuthUploadConsent, setPostAuthUploadConsent] = useState(false);
+  const [practiceFixCue, setPracticeFixCue] = useState<string | null>(null);
   const [isSettingsVisible, setIsSettingsVisible] = useState(false);
   const settingsButtonRef = useRef<View>(null);
   const [settingsOrigin, setSettingsOrigin] = useState<{ height: number; width: number; x: number; y: number } | null>(null);
@@ -247,6 +251,8 @@ function DropMicMainScreen() {
   const completionInFlight = useRef(false);
   const cleanupInFlight = useRef(false);
   const startInFlight = useRef(false);
+  const authIntentGenerationRef = useRef(0);
+  const authResumeInFlightRef = useRef(false);
   const operationGeneration = useRef(0);
   const countdownTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const takeIdentityLifecycleRef = useRef<TakeIdentityLifecycle>(createPendingTakeIdentity(takeIdentity));
@@ -262,6 +268,7 @@ function DropMicMainScreen() {
     },
   ));
   const takeTwoStartInFlight = useRef(false);
+  const practiceFixStartInFlight = useRef(false);
   const micFlowCompletionRef = useRef<string | null>(null);
   const micFlowIdentityRef = useRef<MicFlowRecordingIdentity | null>(null);
   const recordingOwnerIdRef = useRef<string | null>(null);
@@ -725,6 +732,10 @@ function DropMicMainScreen() {
   }, [refreshOwnerTakes, selectedDurationSeconds, takeTwoBaselineRunId, topic.category, topic.id, topic.prompt]);
 
   const beginNewTake = useCallback((comparisonBaselineRunId: string | null = null, nextTakeIdentity = createTakeIdentity()) => {
+    authIntentGenerationRef.current += 1;
+    void clearPendingQuickReadIntent();
+    setPostAuthUploadConsent(false);
+    setPracticeFixCue(null);
     micFlowIdentityGenerationRef.current += 1;
     micFlowIdentityRef.current = null;
     pendingMicFlowCompletionRef.current = null;
@@ -877,6 +888,7 @@ function DropMicMainScreen() {
     setTakeIdentity(restoredIdentity);
     setServerAttemptBinding(null);
     setTakeTwoBaselineRunId(null);
+    setPracticeFixCue(null);
     setIsQuickReadVisible(false);
     setRetainedTakeStartPromptVisible(false);
     micFlowCompletionRef.current = take.clientAttemptId;
@@ -1510,9 +1522,33 @@ function DropMicMainScreen() {
     takeTwoStartInFlight.current = false;
   }, [beginNewTake, dispatch, retainedCompletedTake, selectedDurationSeconds, topic.id]);
 
+  // Free users only (Plus keeps scored Take Two). A separate, unscored 30s
+  // recording of the same prompt — never linked as a Take Two baseline, so it
+  // never triggers compareTakeTwo, an automatic upload, or a Quick Read spend.
+  // Reuses beginNewTake/persistLocalCompletedTake verbatim so the existing
+  // saved-take limit and owner/take identity guards apply unchanged.
+  const beginPracticeFix = useCallback((cue: string) => {
+    const trimmedCue = cue.trim();
+    if (!trimmedCue || practiceFixStartInFlight.current) {
+      return;
+    }
+    practiceFixStartInFlight.current = true;
+    operationGeneration.current += 1;
+    const nextTake = createPracticeFixTake({ cue: trimmedCue, topicId: topic.id });
+    setIsQuickReadVisible(false);
+    beginNewTake(null, nextTake.identity);
+    setPracticeFixCue(trimmedCue);
+    dispatch({ type: 'DELETE_RECORDING' });
+    dispatch({ type: 'SELECT_DURATION', duration: PRACTICE_FIX_DURATION_SECONDS });
+    setActionError(null);
+    setPhase('duration_selection');
+    practiceFixStartInFlight.current = false;
+  }, [beginNewTake, dispatch, topic.id]);
+
   const retryAttempt = useCallback(async () => {
     try {
       operationGeneration.current += 1;
+      const cueBeforeRetry = practiceFixCue;
       await deleteRetainedCompletedTake(recordingUri);
       if (challengeAttempt) {
         await clearPendingChallenge();
@@ -1521,9 +1557,13 @@ function DropMicMainScreen() {
         setChallengeAttempt(false);
       }
       beginNewTake(takeTwoBaselineRunId);
+      if (cueBeforeRetry) {
+        setPracticeFixCue(cueBeforeRetry);
+        dispatch({ type: 'SELECT_DURATION', duration: PRACTICE_FIX_DURATION_SECONDS });
+      }
       dispatch({ type: 'RETRY' });
       setActionError(null);
-      if (takeTwoBaselineRunId) {
+      if (takeTwoBaselineRunId || cueBeforeRetry) {
         setPhase('duration_selection');
       } else {
         chooseNewTopic();
@@ -1537,7 +1577,7 @@ function DropMicMainScreen() {
         });
       }
     }
-  }, [beginNewTake, challengeAttempt, chooseNewTopic, deleteRetainedCompletedTake, dispatch, recordingUri, takeTwoBaselineRunId]);
+  }, [beginNewTake, challengeAttempt, chooseNewTopic, deleteRetainedCompletedTake, dispatch, practiceFixCue, recordingUri, takeTwoBaselineRunId]);
 
   const deleteAttempt = useCallback(async () => {
     try {
@@ -1571,6 +1611,17 @@ function DropMicMainScreen() {
         return false;
       }
       if (!session?.user || session.user.is_anonymous) {
+        if (!currentAttempt || currentAttempt.clientAttemptId !== requestedTakeId || !recordingUri) {
+          setActionError('The completed take is not ready for Quick Read.');
+          return false;
+        }
+        await savePendingQuickReadIntent(takeIdentityLifecycleRef.current.identity, recordingUri, session?.user?.id ?? null);
+        if (takeIdentityLifecycleRef.current.identity.clientAttemptId !== requestedTakeId) {
+          await clearPendingQuickReadIntent();
+          return false;
+        }
+        authIntentGenerationRef.current += 1;
+        setPostAuthUploadConsent(true);
         setAuthFlowMode('conversion');
         setIsSettingsVisible(false);
         setIsAuthFlowVisible(true);
@@ -1604,7 +1655,39 @@ function DropMicMainScreen() {
       setIsAuthFlowVisible(true);
       return false;
     }
-  }, [currentAttempt, micFlowSavePromptVisible, requiresNewDropAfterDevLogin, serverAttemptId]);
+  }, [currentAttempt, micFlowSavePromptVisible, recordingUri, requiresNewDropAfterDevLogin, serverAttemptId]);
+
+  const resumeQuickReadAfterClaim = useCallback(async (claim: { serverAttemptId: string; clientAttemptId: string; ownerId: string }) => {
+    if (authResumeInFlightRef.current) return;
+    authResumeInFlightRef.current = true;
+    const generation = authIntentGenerationRef.current;
+    try {
+      const [intent, session] = await Promise.all([getPendingQuickReadIntent(), getSession()]);
+      if (generation !== authIntentGenerationRef.current) return;
+      const identity = takeIdentityLifecycleRef.current.identity;
+      if (!canResumeQuickReadAfterAuth({
+        intent,
+        currentIdentity: identity,
+        currentAttemptId: currentAttempt?.clientAttemptId ?? null,
+        recordingCompleted: useRecordingStore.getState().state === 'completed',
+        localAudioUri: recordingUri,
+        claimedAttemptId: claim.serverAttemptId,
+        claimedOwnerId: claim.ownerId,
+        sessionOwnerId: session?.user && !session.user.is_anonymous ? session.user.id : null,
+      }) || claim.clientAttemptId !== intent?.clientAttemptId) return;
+      await clearPendingQuickReadIntent();
+      if (generation !== authIntentGenerationRef.current || takeIdentityLifecycleRef.current.identity.clientAttemptId !== claim.clientAttemptId) return;
+      setServerAttemptBinding({ clientAttemptId: claim.clientAttemptId, serverAttemptId: claim.serverAttemptId });
+      setPostAuthUploadConsent(false);
+      setIsAuthFlowVisible(false);
+      setQuickReadAutoStart(true);
+      setIsQuickReadVisible(true);
+    } catch {
+      setActionError('Your account is ready, but Quick Read could not resume automatically. Your saved Drop is still available.');
+    } finally {
+      authResumeInFlightRef.current = false;
+    }
+  }, [currentAttempt, recordingUri]);
 
   // Lifted out of CompletionView so the "Upload & get my Quick Read" primary action
   // can live in the floating MorphingDropDock's review content instead — same guard,
@@ -1769,7 +1852,11 @@ function DropMicMainScreen() {
     />
   ) : null;
   const reviewDockContent = dockMode === 'review' ? (
-    <ActionButton disabled={quickReadStarting} label={quickReadStarting ? 'Starting Quick Read…' : 'Upload & get my Quick Read'} onPress={() => void startQuickReadFromCompletion()} />
+    practiceFixCue ? (
+      <ActionButton label="Done — this practice take isn't scored" onPress={() => void closeCompletedTake()} secondary />
+    ) : (
+      <ActionButton disabled={quickReadStarting} label={quickReadStarting ? 'Starting Quick Read…' : 'Upload & get my Quick Read'} onPress={() => void startQuickReadFromCompletion()} />
+    )
   ) : null;
 
   if (displayedPhase === 'splash') {
@@ -1907,7 +1994,13 @@ function DropMicMainScreen() {
                   <DurationSelection
                     actionError={actionError ?? (recordingState === 'permission_denied' ? 'Microphone access is needed for your take.' : recordingError)}
                     isStarting={isStarting}
-                    locked={Boolean(takeTwoBaselineRunId)}
+                    locked={Boolean(takeTwoBaselineRunId) || Boolean(practiceFixCue)}
+                    lockedNote={takeTwoBaselineRunId
+                      ? 'TAKE TWO · SAME PROMPT AND CLOCK'
+                      : practiceFixCue
+                        ? 'PRACTICE THIS FIX · UNSCORED, SAME PROMPT'
+                        : null}
+                    practiceCue={practiceFixCue}
                     onBegin={beginRecording}
                     onPermissionRetry={beginRecording}
                     onUpgrade={() => setIsPlusPaywallVisible(true)}
@@ -1919,7 +2012,7 @@ function DropMicMainScreen() {
                     selectedDuration={selectedDurationSeconds}
                     plusEnabled={plusEnabled}
                     setDuration={(duration) => {
-                      if (!takeTwoBaselineRunId) {
+                      if (!takeTwoBaselineRunId && !practiceFixCue) {
                         dispatch({ type: 'SELECT_DURATION', duration });
                       }
                     }}
@@ -2046,6 +2139,7 @@ function DropMicMainScreen() {
       </AppShell>
       <SignupFlow
         attempt={currentAttempt ?? recoveryAttempt}
+        autoResumeUpload={postAuthUploadConsent}
         mode={authFlowMode}
         onAttemptClaimed={({ serverAttemptId: claimedAttemptId, clientAttemptId, ownerId }) => {
           const binding = bindServerAttemptForSelectedTake({
@@ -2056,13 +2150,20 @@ function DropMicMainScreen() {
             serverAttemptId: claimedAttemptId,
           });
           if (binding) setServerAttemptBinding(binding);
+          void resumeQuickReadAfterClaim({ serverAttemptId: claimedAttemptId, clientAttemptId, ownerId });
         }}
         onDeveloperLogin={handleDeveloperLogin}
         onClose={() => {
+          authIntentGenerationRef.current += 1;
+          void clearPendingQuickReadIntent();
+          setPostAuthUploadConsent(false);
           setIsAuthFlowVisible(false);
           void refreshRecoveryAttempt();
         }}
         onSignedOut={() => {
+          authIntentGenerationRef.current += 1;
+          void clearPendingQuickReadIntent();
+          setPostAuthUploadConsent(false);
           handleMicFlowAuthTransition(null);
           setMicFlowSnapshotLoading(false);
           setMicFlowSavePromptVisible(false);
@@ -2075,12 +2176,18 @@ function DropMicMainScreen() {
         onClose={() => setIsSettingsVisible(false)}
         origin={settingsOrigin}
         onOpenSignIn={() => {
+          authIntentGenerationRef.current += 1;
+          void clearPendingQuickReadIntent();
+          setPostAuthUploadConsent(false);
           setAuthFlowMode('sign-in');
           useAuthFlowStore.getState().setStep('sign_in_email');
           setIsQuickReadVisible(false);
           setIsAuthFlowVisible(true);
         }}
         onSignedOut={() => {
+          authIntentGenerationRef.current += 1;
+          void clearPendingQuickReadIntent();
+          setPostAuthUploadConsent(false);
           handleMicFlowAuthTransition(null);
           setMicFlowSnapshotLoading(false);
           setMicFlowSavePromptVisible(false);
@@ -2111,6 +2218,7 @@ function DropMicMainScreen() {
           setIsQuickReadVisible(false);
           setIsPlusPaywallVisible(true);
         }}
+        onPracticeFix={beginPracticeFix}
         onTakeTwo={beginTakeTwo}
         prompt={topic.prompt}
         reducedMotion={reducedMotion}
@@ -2229,6 +2337,8 @@ function DurationSelection({
   actionError,
   isStarting,
   locked,
+  lockedNote = null,
+  practiceCue = null,
   onBegin,
   onDeleteTakeAndStart,
   onKeepSavedTake,
@@ -2247,6 +2357,10 @@ function DurationSelection({
   actionError: string | null;
   isStarting: boolean;
   locked: boolean;
+  /** Overrides the default "TAKE TWO" locked-duration label; null hides it even when locked. */
+  lockedNote?: string | null;
+  /** Practice Fix only: the one supported improvement cue to practice this take. */
+  practiceCue?: string | null;
   onBegin: () => void;
   onDeleteTakeAndStart: () => void;
   onKeepSavedTake: () => void;
@@ -2268,7 +2382,12 @@ function DurationSelection({
     <View style={[styles.section, styles.durationSection]} testID="duration-selection">
       <Text accessibilityRole="header" style={styles.sectionTitle}>Today’s Drop</Text>
       <PromptCard large prompt={prompt} />
-      {locked && <Text style={styles.lockedTakeNote}>TAKE TWO · SAME PROMPT AND CLOCK</Text>}
+      {locked && lockedNote && <Text style={styles.lockedTakeNote}>{lockedNote}</Text>}
+      {practiceCue && (
+        <View accessibilityLabel="Practice cue" style={styles.practiceCueCard} testID="practice-fix-cue">
+          <Text style={styles.practiceCueText}>{practiceCue}</Text>
+        </View>
+      )}
       <DurationPicker disabled={locked} large onChange={setDuration} onUpgrade={onUpgrade} plusEnabled={plusEnabled} reducedMotion={reducedMotion} selected={selectedDuration} stacked={stackedDurations} />
       {actionError && (
         <View style={styles.inlineNotice}>
@@ -2282,9 +2401,11 @@ function DurationSelection({
           style={styles.retainedTakePrompt}
           testID="retained-take-start-prompt">
           <Text accessibilityRole="header" style={styles.retainedTakeTitle}>You have a saved take.</Text>
-          <Text style={styles.retainedTakeBody}>{locked
-            ? 'Your first take stays saved while you record Take Two.'
-            : 'Keep it for later, or delete it before starting a new Drop.'}</Text>
+          <Text style={styles.retainedTakeBody}>{practiceCue
+            ? 'Your Quick Read take stays saved while you practice this fix.'
+            : locked
+              ? 'Your first take stays saved while you record Take Two.'
+              : 'Keep it for later, or delete it before starting a new Drop.'}</Text>
           <ActionButton
             accessibilityHint="Keeps the saved recording recoverable and starts this new Drop"
             label="Keep Saved Take and Start"
@@ -2649,6 +2770,8 @@ const styles = StyleSheet.create({
   packPracticeLabel: { color: colors.coral, fontSize: 13, fontWeight: '900', letterSpacing: 0.7, textTransform: 'uppercase' },
   sectionTitle: { color: colors.inkStrong, fontFamily: typography.displayFamily, ...typography.displayMedium },
   lockedTakeNote: { color: colors.coral, ...typography.eyebrow },
+  practiceCueCard: { backgroundColor: colors.surfaceMuted, borderRadius: radii.md, padding: spacing.md },
+  practiceCueText: { color: colors.ink, fontSize: 15, lineHeight: 21 },
   inlineNotice: { backgroundColor: colors.dangerSoft, borderRadius: radii.md, gap: spacing.md, padding: spacing.lg },
   inlineNoticeText: { color: colors.danger, fontSize: 14, lineHeight: 21 },
   retainedTakePrompt: { backgroundColor: colors.surfaceMuted, borderRadius: radii.lg, gap: spacing.md, padding: spacing.lg },
