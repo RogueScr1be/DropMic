@@ -1657,13 +1657,13 @@ function DropMicMainScreen() {
     }
   }, [currentAttempt, micFlowSavePromptVisible, recordingUri, requiresNewDropAfterDevLogin, serverAttemptId]);
 
-  const resumeQuickReadAfterClaim = useCallback(async (claim: { serverAttemptId: string; clientAttemptId: string; ownerId: string }) => {
-    if (authResumeInFlightRef.current) return;
+  const resumeQuickReadAfterClaim = useCallback(async (claim: { serverAttemptId: string; clientAttemptId: string; ownerId: string; authPath: 'anonymous_conversion' | 'existing_sign_in' | null }) => {
+    if (authResumeInFlightRef.current) return false;
     authResumeInFlightRef.current = true;
     const generation = authIntentGenerationRef.current;
     try {
       const [intent, session] = await Promise.all([getPendingQuickReadIntent(), getSession()]);
-      if (generation !== authIntentGenerationRef.current) return;
+      if (generation !== authIntentGenerationRef.current) return false;
       const identity = takeIdentityLifecycleRef.current.identity;
       if (!canResumeQuickReadAfterAuth({
         intent,
@@ -1674,16 +1674,19 @@ function DropMicMainScreen() {
         claimedAttemptId: claim.serverAttemptId,
         claimedOwnerId: claim.ownerId,
         sessionOwnerId: session?.user && !session.user.is_anonymous ? session.user.id : null,
-      }) || claim.clientAttemptId !== intent?.clientAttemptId) return;
+        authPath: claim.authPath,
+      }) || claim.clientAttemptId !== intent?.clientAttemptId) return false;
       await clearPendingQuickReadIntent();
-      if (generation !== authIntentGenerationRef.current || takeIdentityLifecycleRef.current.identity.clientAttemptId !== claim.clientAttemptId) return;
+      if (generation !== authIntentGenerationRef.current || takeIdentityLifecycleRef.current.identity.clientAttemptId !== claim.clientAttemptId) return false;
       setServerAttemptBinding({ clientAttemptId: claim.clientAttemptId, serverAttemptId: claim.serverAttemptId });
       setPostAuthUploadConsent(false);
       setIsAuthFlowVisible(false);
       setQuickReadAutoStart(true);
       setIsQuickReadVisible(true);
+      return true;
     } catch {
       setActionError('Your account is ready, but Quick Read could not resume automatically. Your saved Drop is still available.');
+      return false;
     } finally {
       authResumeInFlightRef.current = false;
     }
@@ -2141,7 +2144,7 @@ function DropMicMainScreen() {
         attempt={currentAttempt ?? recoveryAttempt}
         autoResumeUpload={postAuthUploadConsent}
         mode={authFlowMode}
-        onAttemptClaimed={({ serverAttemptId: claimedAttemptId, clientAttemptId, ownerId }) => {
+        onAttemptClaimed={({ serverAttemptId: claimedAttemptId, clientAttemptId, ownerId, authPath }) => {
           const binding = bindServerAttemptForSelectedTake({
             requestOwnerId: ownerId,
             currentOwnerId: currentAuthOwnerRef.current,
@@ -2150,7 +2153,7 @@ function DropMicMainScreen() {
             serverAttemptId: claimedAttemptId,
           });
           if (binding) setServerAttemptBinding(binding);
-          void resumeQuickReadAfterClaim({ serverAttemptId: claimedAttemptId, clientAttemptId, ownerId });
+          return resumeQuickReadAfterClaim({ serverAttemptId: claimedAttemptId, clientAttemptId, ownerId, authPath });
         }}
         onDeveloperLogin={handleDeveloperLogin}
         onClose={() => {

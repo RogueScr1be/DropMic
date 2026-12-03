@@ -46,3 +46,20 @@ it('allows only the completed local take claimed by the current signed-in owner'
     { intent: null },
   ]) expect(canResumeQuickReadAfterAuth({ ...input, ...changed })).toBe(false);
 });
+
+it('allows an explicitly verified existing-account sign-in to claim the anonymous take', () => {
+  const input = {
+    intent: { ...intent, preAuthOwnerId: 'anonymous-owner' },
+    currentIdentity: identity,
+    currentAttemptId: identity.clientAttemptId,
+    recordingCompleted: true,
+    localAudioUri: intent.localAudioUri,
+    claimedAttemptId: 'server-one',
+    claimedOwnerId: 'existing-owner',
+    sessionOwnerId: 'existing-owner',
+  };
+  expect(canResumeQuickReadAfterAuth({ ...input, authPath: 'existing_sign_in' })).toBe(true);
+  expect(canResumeQuickReadAfterAuth({ ...input, authPath: 'anonymous_conversion' })).toBe(false);
+  expect(canResumeQuickReadAfterAuth({ ...input, authPath: null })).toBe(false);
+  expect(canResumeQuickReadAfterAuth({ ...input, sessionOwnerId: 'different-owner', authPath: 'existing_sign_in' })).toBe(false);
+});

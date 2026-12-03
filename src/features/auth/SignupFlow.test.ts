@@ -224,7 +224,7 @@ describe('SignupFlow QA7 copy and transitions', () => {
     authServiceMocks.getSession.mockResolvedValue({ user: { id: 'owner-one', is_anonymous: false } });
     let finishClaim!: (id: string) => void;
     authServiceMocks.claimUnclaimedAttempt.mockImplementationOnce(() => new Promise<string>((resolve) => { finishClaim = resolve; }));
-    const onAttemptClaimed = jest.fn();
+    const onAttemptClaimed = jest.fn<NonNullable<React.ComponentProps<typeof SignupFlow>['onAttemptClaimed']>>(() => undefined);
     const renderProps = (activeAttempt: UnclaimedAttempt) => React.createElement(SignupFlow, {
       attempt: activeAttempt,
       onAttemptClaimed,
@@ -239,9 +239,40 @@ describe('SignupFlow QA7 copy and transitions', () => {
     await act(async () => { tree.update(renderProps({ ...attempt, clientAttemptId: 'attempt-2' })); });
     await act(async () => { finishClaim('server-attempt-1'); });
     expect(onAttemptClaimed).toHaveBeenCalledWith({
-      serverAttemptId: 'server-attempt-1', clientAttemptId: 'attempt-1', ownerId: 'owner-one',
+      serverAttemptId: 'server-attempt-1', clientAttemptId: 'attempt-1', ownerId: 'owner-one', authPath: null,
     });
     expect(authServiceMocks.claimUnclaimedAttempt.mock.calls).toHaveLength(1);
+    act(() => tree.unmount());
+  });
+
+  it('waits for an existing-account upload handoff before showing Done and reports a failed resume honestly', async () => {
+    const { tree, onClose } = await renderOtpFlow();
+    authServiceMocks.getSession.mockResolvedValue({ user: { id: 'existing-owner', is_anonymous: false } });
+    let finishResume!: (started: boolean) => void;
+    const onAttemptClaimed = jest.fn(() => new Promise<boolean>((resolve) => { finishResume = resolve; }));
+    await act(async () => {
+      tree.update(React.createElement(SignupFlow, {
+        attempt,
+        autoResumeUpload: true,
+        onAttemptClaimed,
+        onClose,
+        onSignedOut: jest.fn(),
+        visible: true,
+      }));
+    });
+    act(() => {
+      tree.root.findByProps({ placeholder: '123456' }).props.onChangeText('123456');
+      tree.root.findByProps({ accessibilityLabel: 'Verify code' }).props.onPress();
+    });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(onAttemptClaimed).toHaveBeenCalledWith({
+      serverAttemptId: 'attempt-1', clientAttemptId: 'attempt-1', ownerId: 'existing-owner', authPath: 'existing_sign_in',
+    });
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Done' })).toHaveLength(0);
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => { finishResume(false); });
+    expect(tree.root.findByProps({ children: 'Your account is ready.' })).toBeTruthy();
+    expect(JSON.stringify(tree.toJSON())).toContain('Quick Read did not start.');
     act(() => tree.unmount());
   });
 });

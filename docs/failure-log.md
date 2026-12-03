@@ -534,3 +534,9 @@
 - Symptom: OTP completion returned to the saved take without resuming its explicitly requested upload; a Free picker started on locked 60 seconds; absent Flow data was labeled Unavailable.
 - Root cause/category: client orchestration and default state. The auth claim callback only bound an attempt ID, the recording machine defaulted to 60 seconds, and a null Flow snapshot was presented as an error.
 - Guardrail: persist an expiring exact-take/audio upload intent and resume only after matching owner lineage, claim and completed local recording checks. New takes begin at 30 seconds; the Flow pill shows no unconfirmed count. Focused tests cover identity mismatch, expiry, default duration and empty state.
+
+## Existing-account sign-in did not resume an approved Quick Read (2026-12-03)
+
+- Symptom: OTP verification displayed “Your account is ready,” but closing the sheet returned to the saved take without starting the earlier approved upload. No manual request or provider retry followed.
+- Root cause/category: client orchestration. The pure resume predicate required the anonymous owner's ID to equal the existing signed-in account ID, then silently returned false. The claim callback was also fire-and-forget, so the Done action could invalidate a pending handoff. The first mismatch is reproducible locally; the production path was not replayed during this repair.
+- Guardrail: pass the verified OTP path into the exact-take predicate; permit an owner change only for existing-account sign-in after a successful owner-scoped claim and a fresh matching session. Await the handoff before completion; display an explicit saved-take recovery message if it fails. Tests cover sign-in versus conversion, owner mismatch, and a delayed claim callback.
