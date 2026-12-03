@@ -17,6 +17,7 @@ import {
   verifyEmailSignIn,
 } from './auth-service';
 import type { UnclaimedAttempt } from './auth-recovery';
+import type { AuthClaimPath } from './post-auth-quick-read-intent';
 
 export function SignupFlow({
   attempt,
@@ -31,7 +32,7 @@ export function SignupFlow({
   attempt: UnclaimedAttempt | null;
   autoResumeUpload?: boolean;
   mode?: 'conversion' | 'sign-in';
-  onAttemptClaimed?: (claim: { serverAttemptId: string; clientAttemptId: string; ownerId: string }) => void;
+  onAttemptClaimed?: (claim: { serverAttemptId: string; clientAttemptId: string; ownerId: string; authPath: AuthClaimPath }) => boolean | Promise<boolean> | void;
   onClose: () => void;
   onDeveloperLogin?: () => void;
   onSignedOut: () => void;
@@ -44,6 +45,7 @@ export function SignupFlow({
   const setEmail = useAuthFlowStore((state) => state.setEmail);
   const reset = useAuthFlowStore((state) => state.reset);
   const [error, setError] = useState<string | null>(null);
+  const [autoResumeStatus, setAutoResumeStatus] = useState<'pending' | 'started' | 'failed'>('pending');
   const [busy, setBusy] = useState(false);
   const [devLoginOpen, setDevLoginOpen] = useState(false);
   const [devEmail, setDevEmail] = useState('');
@@ -53,9 +55,13 @@ export function SignupFlow({
   const isPostRecordingConversion = Boolean(attempt);
   const claimedAttemptRef = useRef<string | null>(null);
   const claimStartedForCompletionRef = useRef(false);
+  const verifiedAuthPathRef = useRef<AuthClaimPath>(null);
 
   useEffect(() => {
-    if (!visible) claimStartedForCompletionRef.current = false;
+    if (!visible) {
+      claimStartedForCompletionRef.current = false;
+      verifiedAuthPathRef.current = null;
+    }
   }, [visible]);
 
   useEffect(() => {
@@ -81,9 +87,12 @@ export function SignupFlow({
   }, [mode, setEmail, setStep, visible]);
 
   const close = () => {
+    if (autoResumeUpload && activeStep === 'complete' && autoResumeStatus === 'pending') return;
     claimStartedForCompletionRef.current = false;
+    verifiedAuthPathRef.current = null;
     reset();
     setError(null);
+    setAutoResumeStatus('pending');
     setDevLoginOpen(false);
     setDevEmail('');
     setDevPassword('');
@@ -122,8 +131,10 @@ export function SignupFlow({
     void run(async () => {
       if (activeStep === 'sign_in_otp') {
         await verifyEmailSignIn(email, otp);
+        verifiedAuthPathRef.current = 'existing_sign_in';
       } else {
         await verifyEmailConversion(email, otp);
+        verifiedAuthPathRef.current = 'anonymous_conversion';
       }
       setOtp('');
       await finishSetup();
@@ -157,6 +168,7 @@ export function SignupFlow({
     if (claimStartedForCompletionRef.current) return;
     const requestedAttempt = attempt;
     if (!requestedAttempt) {
+      if (autoResumeUpload) setAutoResumeStatus('failed');
       setStep('complete');
       return;
     }
@@ -172,7 +184,20 @@ export function SignupFlow({
       const claimedAttemptId = await claimUnclaimedAttempt(requestedAttempt);
       if (typeof claimedAttemptId === 'string') {
         claimedAttemptRef.current = requestedAttempt.clientAttemptId;
-        onAttemptClaimed?.({ serverAttemptId: claimedAttemptId, clientAttemptId: requestedAttempt.clientAttemptId, ownerId: requestOwnerId });
+        let resumed = false;
+        try {
+          resumed = await onAttemptClaimed?.({
+            serverAttemptId: claimedAttemptId,
+            clientAttemptId: requestedAttempt.clientAttemptId,
+            ownerId: requestOwnerId,
+            authPath: verifiedAuthPathRef.current,
+          }) === true;
+        } catch {
+          // Claim succeeded. A failed handoff leaves the saved take for explicit retry.
+        }
+        if (autoResumeUpload) setAutoResumeStatus(resumed ? 'started' : 'failed');
+      } else if (autoResumeUpload) {
+        setAutoResumeStatus('failed');
       }
       setStep('complete');
     } catch (error) {
@@ -268,10 +293,16 @@ export function SignupFlow({
               <Text accessibilityRole="header" style={styles.title}>Your account is ready.</Text>
               <Text style={styles.body}>{attempt
                 ? autoResumeUpload
-                  ? 'Your approved Quick Read upload is starting. Your saved recording stays on this device.'
+                  ? autoResumeStatus === 'failed'
+                    ? 'Quick Read did not start. Your saved Drop remains on this device; choose Upload again when ready.'
+                    : autoResumeStatus === 'started'
+                      ? 'Your approved Quick Read upload is starting. Your saved recording stays on this device.'
+                      : 'Checking this saved Drop before starting your approved upload.'
                   : 'This take is attached to your account. Your recording remains on this device until you approve the Quick Read upload.'
-                : 'Your account is ready. New recordings can attach to this sign-in.'}</Text>
-              <FlowButton label="Done" onPress={close} />
+                : autoResumeUpload
+                  ? 'Quick Read did not start because this saved Drop was not available. Return to your Drop and choose Upload again.'
+                  : 'Your account is ready. New recordings can attach to this sign-in.'}</Text>
+              <FlowButton disabled={autoResumeUpload && autoResumeStatus === 'pending'} label="Done" onPress={close} />
               <FlowButton label="Sign out" onPress={handleSignOut} secondary />
               {!deleteConfirmation ? (
                 <FlowButton label="Delete account" onPress={() => setDeleteConfirmation(true)} secondary />
