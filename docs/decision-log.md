@@ -935,3 +935,20 @@ Context: App Store Connect rejected a successful release-candidate build because
 - Context: the Free duration picker selected a locked 60-second option, while a missing Flow snapshot displayed Unavailable. Choose 30 seconds in the initial recording context. A missing snapshot displays neutral pending copy and no numeric count; only a server-confirmed not-started state displays Start your Flow. Confirmed server snapshots remain authoritative.
 - Alternative of optimistic Flow increments was rejected because it could display a count that the server later denies. No query, RLS, storage, runtime, or monthly cost changes. Restored saved takes and challenge durations still override the initial selection.
 - Rollback: restore the prior initial selection and empty-state copy. Revisit if a distinct Plus first-use default is validated with users.
+
+## 2026-12-01 — Release-gate source provenance and account metadata
+
+- Review the current release-candidate commit and draft PR before integrated QA; an older TestFlight binary cannot verify draft-PR behavior. A simulator result is valid only when the native build and Metro bundle both identify the same checkout/commit. Keep physical acceptance pending when the owner device is unavailable. No EAS build, TestFlight submission, purchase, or provider diagnostic request is part of this gate.
+- Supabase Auth's active `Magic link or OTP` template is a numeric OTP flow because it uses `{{ .Token }}` and no `{{ .ConfirmationURL }}`. Change only the user-facing MicDrop branding to the DropMic sign-in-code subject/body, preserve variables and security settings, and keep the exact prior text in `docs/rollback/supabase-auth-magic-link-or-otp-2026-12-01.md`.
+- Correct the demonstrable App Store Connect branding mismatch from TheDropMic to the approved DropMic Plus naming on the subscription group and English U.S. monthly/annual metadata. Preserve product IDs, pricing, subscription group, availability, purchase options, family sharing, and purchase state. RevenueCat's live dashboard mapping remains an owner verification item; source code maps `dropmic_plus_monthly`/`dropmic_plus_annual` through the default offering to the `plus` entitlement.
+- Revisit when a dedicated RC Metro is available for the generic simulator and when a signed candidate is installed on the physical iPhone. Owner artwork/product-submission decisions and live RevenueCat verification remain open.
+
+## 2026-12-03 — Await the post-auth Quick Read claim handoff
+
+An anonymous owner ID cannot equal an existing account's ID after Sign In. Carry the verified OTP path into the resume predicate, allow that identity transition only for existing-account sign-in, and retain the exact take, idempotency key, local URI, completed state, fresh session-owner match, and server claim checks. Await the callback before exposing Done; on failure, tell the user no upload started and preserve the saved take for a new explicit choice.
+
+Removing owner-lineage checks entirely would weaken the fail-closed distinction between conversion and sign-in. This client guard adds no query, storage object, RLS policy, or Edge runtime. Rollback restores the prior client handoff, but reintroduces the existing-account block. Revisit if the auth provider offers an atomic claim-and-session callback or if cold-launch replay is designed separately.
+
+## 2026-12-03 — Arm automatic resume from the recovery entrypoint
+
+The first controlled post-PR #9 handoff verified the OTP and claimed the completed take, but stopped at the account-ready sheet with no Quick Read run. The recovery banner currently opens `SignupFlow` without setting the explicit post-auth upload-consent state, so the awaited claim callback is not asked to resume. Preserve the fail-closed behavior and add the consent-bearing recovery entrypoint before leaving PR #9 draft; do not make `Done` or a manual Upload tap stand in for the approved request.

@@ -18,7 +18,7 @@ describe('QA8A Quick Read presentation contract', () => {
     expect(appSource).toContain('setQuickReadAutoStart(true)');
     expect(appSource).toContain('autoStart={quickReadAutoStart}');
     expect(quickReadSource).toContain('autoStart = false');
-    expect(quickReadSource).toContain('if (!autoStart || autoStartHandled.current || (!ownerConfirmed && backendAvailable))');
+    expect(quickReadSource).toContain('if (!autoStart || !nativeShownRef.current || autoStartHandled.current || (!ownerConfirmed && backendAvailable))');
     expect(quickReadSource).toContain('runInFlight.current');
   });
 

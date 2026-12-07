@@ -148,6 +148,7 @@ describe('R0F-D local Take Two journey', () => {
       resolveRun = resolve;
     }));
     const completion = renderFlow({ autoStart: true });
+    act(() => { completion.root.findAll((node) => String(node.type) === 'Modal')[0].props.onShow(); });
 
     await act(async () => {
       await Promise.resolve();
@@ -746,10 +747,12 @@ describe('R0F-D local Take Two journey', () => {
         sessionChanged = callback;
         return jest.fn();
       });
+      let renderer!: ReactTestRenderer;
       await act(async () => {
-        renderFlow({ autoStart: true, takeTwoBaselineRunId: null });
+        renderer = renderFlow({ autoStart: true, takeTwoBaselineRunId: null });
         await Promise.resolve();
       });
+      act(() => { renderer.root.findAll((node) => String(node.type) === 'Modal')[0].props.onShow(); });
       expect(mockedStart).not.toHaveBeenCalled();
 
       await act(async () => {
