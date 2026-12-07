@@ -282,7 +282,6 @@ describe('SignupFlow QA7 copy and transitions', () => {
     expect(JSON.stringify(tree.toJSON())).toContain('Quick Read did not start.');
     act(() => tree.unmount());
   });
-
   it('treats an already signed-in session after relaunch as an existing-account resume', async () => {
     authServiceMocks.getSession.mockResolvedValue({ user: { id: 'existing-owner', is_anonymous: false } });
     authRecoveryMocks.authFlowResumeStep.mockReturnValue('complete');

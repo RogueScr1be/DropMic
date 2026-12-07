@@ -99,6 +99,11 @@ export function describeTaskProfile(mode: TaskMode, duration: DurationProfile) {
   return `${modeDescription[mode]} ${durationDescription}`;
 }
 
+// Used when no criterion scored low enough with verified evidence to anchor a
+// personalized fix. Exported so clients can withhold "Practice this fix" for
+// this generic text rather than presenting it as a verified improvement cue.
+export const GENERIC_FALLBACK_NEXT_DRILL = 'On your next Drop, add one useful counterpoint and connect it to your main point.';
+
 const COACHING_PRIORITY: readonly RubricCriterionId[] = [
   'task_alignment', 'main_message', 'understandable_meaning', 'connections', 'support', 'explanation', 'completion',
   'progression', 'orientation', 'concrete_detail', 'sufficient_development', 'internal_consistency', 'relevant_content',
@@ -153,6 +158,6 @@ export function summarizeRubric(assessment: RubricAssessment, transcript = '') {
       : 'No specific improvement was verified for this read. Try one new challenge on your next Drop.',
     nextDrill: selectedFix
       ? RUBRIC_DRILLS[selectedFix]
-      : 'On your next Drop, add one useful counterpoint and connect it to your main point.',
+      : GENERIC_FALLBACK_NEXT_DRILL,
   };
 }

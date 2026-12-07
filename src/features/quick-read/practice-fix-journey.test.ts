@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { canOfferPracticeFix, createPracticeFixTake, PRACTICE_FIX_DURATION_SECONDS } from './practice-fix-journey';
+import { GENERIC_FALLBACK_NEXT_DRILL } from '../../../supabase/functions/_shared/dropmic-rubric';
 
 describe('createPracticeFixTake', () => {
   it('builds an unscored 30-second take carrying the supplied cue and a fresh identity', () => {
@@ -47,5 +48,10 @@ describe('canOfferPracticeFix', () => {
   it('never offers it without a verified drill to practice', () => {
     expect(canOfferPracticeFix({ ...base, nextDrill: null })).toBe(false);
     expect(canOfferPracticeFix({ ...base, nextDrill: '   ' })).toBe(false);
+  });
+
+  it('never offers it for the server\'s generic no-criterion-verified fallback text, even though it is non-empty', () => {
+    expect(canOfferPracticeFix({ ...base, nextDrill: GENERIC_FALLBACK_NEXT_DRILL })).toBe(false);
+    expect(canOfferPracticeFix({ ...base, nextDrill: `  ${GENERIC_FALLBACK_NEXT_DRILL}  ` })).toBe(false);
   });
 });
