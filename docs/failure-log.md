@@ -1,5 +1,33 @@
 # Failure log
 
+## 2026-12-05 — Direct-processing candidate still stopped at account-ready on simulator
+
+- Candidate reconciliation: `/Users/thewhitley/Downloads/auth-direct-processing-candidate.patch` did not apply byte-for-byte because its first test hunk targeted an older untyped callback line. Existing typed callback and `authPath` changes were preserved; the remaining `SignupFlow` and regression-test hunks were reconciled manually.
+- Mocked evidence: `SignupFlow.test.ts` and `auth-quick-read-native-handoff.test.tsx` passed 13/13; the mocked native flow dismissed Auth, showed Quick Read, and started one request only after native `onShow`.
+- Live evidence: QA Metro on port 8085 served the QA checkout to the isolated UI-overhaul iPhone 16e. Settings showed an anonymous session before recording; one fresh 30-second take completed after the owner confirmed meter movement; one Upload tap showed Sign In before a fresh OTP request; OTP verification succeeded.
+- Symptom: after verification, the simulator remained on `Your account is ready.` / `Your approved Quick Read upload is starting.` Quick Read and `Preparing your Quick Read` never appeared.
+- Impact: Gate 3 remains open. No Quick Read request count or result persistence is claimed; no Done, second Upload, Retry, or provider retry was performed.
+- Resolution: stopped at the first unexpected handoff state. PR #9 remains draft; no production action or EAS build.
+- Guardrail: the mocked handoff is not sufficient evidence that the live modal dismissal path is wired to the reconciled candidate. Confirm the actual native `onDismiss` event and Quick Read `onShow` on the same checkout before spending another live read.
+
+## 2026-12-05 — Auth success did not dismiss into Quick Read
+
+- Symptom: on the isolated UI-overhaul iPhone 16e, after a fresh anonymous 30-second take with a confirmed moving meter, one Upload tap, and one fresh existing-account OTP, the Auth sheet remained on `Your account is ready.` / `Your approved Quick Read upload is starting.` Quick Read did not appear.
+- Evidence: Sign In was visibly present before the OTP request; the post-verification Auth sheet remained mounted after repeated read-only observations. The pending Quick Read intent remained stored locally, so the client did not falsely clear it before the Quick Read presentation boundary.
+- Category: acceptance handoff / native modal dismissal.
+- Impact: Gate 3 is not proven; no Quick Read request count or result persistence is claimed. Do not press Done, Upload again, or retry the saved analysis from this ambiguous state.
+- Resolution: stopped without pressing Done or making another request. No source or production change was made.
+- Guardrail: treat a verified Auth-success sheet without a subsequent native dismissal and Quick Read `onShow` as a failed handoff; preserve the pending intent and require a fresh isolated run after the dismissal boundary is repaired.
+
+## 2026-12-05 — Gate 3 session preflight was not anonymous
+
+- Symptom: on the isolated iPhone 17 Pro Max simulator pass, after one fresh 30-second spoken take and one Upload tap, Quick Read opened directly and showed `Starting Quick Read…`; the expected Sign In modal never appeared, so no fresh existing-account OTP was requested.
+- Evidence: the simulator's AsyncStorage auth-token entry was not a confirmed anonymous-session proof before recording; the prior pending intent had already expired. The fresh file was 30.21 seconds, 430,756 bytes, AAC 44.1 kHz stereo, with read-only measured energy of mean `-40.8 dB` and peak `-16.5 dB`. The run ended at the safe no-score state: `Quick Read paused safely` / `There was not enough reliable transcript evidence to score this take.` The current iPhone 17 Pro Max and its saved audio were preserved.
+- Category: acceptance preflight / account isolation.
+- Impact: Gate 3 is not proven; do not infer OTP auto-resume, request-count, or result persistence from this run. Do not retry the failed read merely to obtain a score.
+- Resolution: stopped before any Retry, Done, second Upload, or additional OTP/provider test. No source or production change was justified.
+- Guardrail: before recording, launch a fresh isolated simulator or clear only the disposable test account state and positively assert an anonymous owner/session. After Upload, assert that Sign In is visible before requesting any OTP; if Quick Read opens directly, stop and preserve the daily-read budget.
+
 ## 2026-11-23 — A Quick Read request could start with no owner baseline at all
 
 - Symptom: `QuickReadFlow.run()`'s staleness guard (`isStaleRequest()`) captures `sessionIdentity.current.initialized`/`.userId` once at request start to detect a later owner change. If `run()` started *before* the owning `subscribeToPlusDisplaySession` callback had ever fired — plausible on a fast tap, and guaranteed in any test that doesn't explicitly confirm an owner first — `requestOwnerKnown` was `false` for that request's entire lifetime, silently disabling the owner half of the guard. A subsequent owner change would still be caught by the `requestGeneration` bump the change itself triggers, but only as a side effect, not as something the guard itself guaranteed.
@@ -534,3 +562,33 @@
 - Symptom: OTP completion returned to the saved take without resuming its explicitly requested upload; a Free picker started on locked 60 seconds; absent Flow data was labeled Unavailable.
 - Root cause/category: client orchestration and default state. The auth claim callback only bound an attempt ID, the recording machine defaulted to 60 seconds, and a null Flow snapshot was presented as an error.
 - Guardrail: persist an expiring exact-take/audio upload intent and resume only after matching owner lineage, claim and completed local recording checks. New takes begin at 30 seconds; the Flow pill shows no unconfirmed count. Focused tests cover identity mismatch, expiry, default duration and empty state.
+
+## Release QA provenance blocked by device availability and Metro collision (2026-12-01)
+
+- Symptom: the registered physical device `Prentiss's iPhone` (`00008150-0009142111BA401C`) reported `unavailable`, so physical VoiceOver, Dynamic Type, orientation, interruption, and purchase/restore-state checks could not start. The generic iPhone 17 Pro simulator was available for the RC build.
+- Tooling failure: `npx expo run:ios --device 5F35ECC3-5B84-4F35-8A2A-E6F1AA6DF0A2` built and installed the RC native app successfully, but port 8081 was occupied by Claude's UI-overhaul Metro. Expo skipped starting the RC Metro and waited on the existing server, so no behavior claim may be made from that session until a dedicated RC Metro port is used.
+- The dedicated RC Metro on port 8085 later bundled the app and reached the simulator, but logged `ENOENT` while serving an encoded `.%2Fassets%2Faudio` asset request. The source asset exists at `assets/audio/completion bell.mp3`; this is recorded as an unresolved Metro/static-asset serving issue, not evidence of an application behavior pass or regression.
+- Classification: release-environment/provenance failure, not an app regression. The native build completed with 0 errors and 4 warnings; the warnings were toolchain/dependency-script warnings.
+- Guardrail: stop before integrated behavior claims when the native build, Metro bundle, and checkout cannot be tied to the same commit. Start a dedicated RC Metro on an unused port, verify its bundle identity, and never use Claude's simulator or an old TestFlight binary as a substitute.
+
+## Quick Read OTP request did not advance to verification (2026-12-02)
+
+- Symptom: after a completed 30-second saved take, the authorized Quick Read upload path opened the email-code form. One submit was attempted for each of two owner-controlled test recipients; after the request settled and an additional 30-second wait, the simulator remained on `Where should we send the code?`, with no OTP field and no visible error.
+- Evidence: generic iPhone 17 Pro simulator, iOS 26.2, installed DropMic build 7, RC Metro served from `/Users/thewhitley/MicDrop-qa-coaching-integration` on port 8085. The first recipient was not retried; the second recipient was attempted once. No code was entered and no Quick Read request/provider call was made.
+- Classification: confirmed release-gate auth-boundary failure or unresolved external auth response; not yet attributed to Supabase delivery versus client state transition. Gate 3 stops before auth verification and Quick Read upload.
+- Guardrail: do not send another OTP or reuse the recording for a blind retry. First capture the auth request result/error and verify the client transitions to the OTP step before proceeding.
+
+## Verified auth did not resume the approved Quick Read upload (2026-12-02)
+
+- Symptom: after the owner-controlled OTP was verified through the Sign In path, the app showed `Your account is ready` and stated that the approved Quick Read upload was starting. Dismissing that screen with `Done` returned to the saved-take review screen; after an additional wait, the screen still showed `Upload & get my Quick Read` and no processing stage.
+- Evidence: same generic iPhone 17 Pro simulator, build 7, RC Metro on port 8085, same completed 30-second take. The app did not visibly enter Quick Read processing, and no manual upload was triggered afterward.
+- Classification: confirmed post-auth automatic-resume failure or unresolved race at the auth-flow close boundary. Do not attribute it to the provider or quota without server-side evidence.
+- Guardrail: do not manually retry this take until the team establishes whether the automatic path submitted an idempotent request before the auth sheet closed; preserve the local take and inspect the claim/resume/close ordering first.
+- PR #9 source diagnosis: the exact-take resume predicate rejected the anonymous-owner → existing-owner transition, and the claim callback was fire-and-forget, allowing the Done action to invalidate a pending handoff. The repaired path carries the verified auth route, awaits the handoff, and reports a failed resume without claiming upload started. The repaired simulator path remains pending separate validation.
+
+## Recovery-banner handoff still stopped at account-ready (2026-12-03)
+
+- Symptom: after one controlled 30-second recording, existing-account OTP verification reached `Your account is ready`, but the approved Quick Read did not enter processing automatically. No Upload tap or provider retry followed.
+- Evidence: build 7 on the iPhone 17 Pro simulator, with Metro 8085 served from `/Users/thewhitley/MicDrop-qa-coaching-integration`. The owner-scoped server check found one completed claimed attempt for the current signed-in owner, zero `analysis_runs`, and no request timestamp. The simulator remained on the account-ready sheet with `Done`.
+- Cause: the recovery banner's `Resume Quick Read setup` handler only calls `setIsAuthFlowVisible(true)`. It does not set `postAuthUploadConsent`, so `SignupFlow` treats the verified handoff as an ordinary account setup and PR #9's automatic-resume branch is not armed.
+- Classification: confirmed client entrypoint gap in the recovery path; no provider call or quota consumption observed. Keep PR #9 draft until the recovery entrypoint carries explicit upload consent and the same controlled handoff passes.

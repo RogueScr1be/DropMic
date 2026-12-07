@@ -30,6 +30,7 @@ const SAFE_FUNCTION_ERROR_CODES = new Set([
   'completed_result_missing',
   'feedback_provider_rejected',
   'feedback_provider_transient',
+  'empty_transcription',
   'invalid_model_json',
   'invalid_model_response_shape',
   'invalid_model_schema',
@@ -107,6 +108,8 @@ function friendlyError(code: string | undefined) {
       return 'Quick Read could not validate the feedback. Your recording was kept for retry.';
     case 'unscorable_evaluation':
       return 'There was not enough reliable transcript evidence to score this take. Your saved take is still available.';
+    case 'empty_transcription':
+      return 'We could not hear speech in that recording. Make a new Drop and speak while the live meter moves, then choose Upload again. Your saved Drop remains on this device.';
     case 'task_not_met':
       return 'This take did not answer the prompt clearly enough for an overall score. Your saved take is still available.';
     case 'retry_not_available':
@@ -199,7 +202,11 @@ export async function startQuickRead(input: {
   }
   if (payload?.status === 'failed') {
     const code = safeFunctionErrorCode(payload.error) ?? 'analysis_failed';
-    throw new QuickReadServiceError(friendlyError(code), code, payload.retryAvailable === true);
+    throw new QuickReadServiceError(
+      friendlyError(code),
+      code,
+      code === 'empty_transcription' ? false : payload.retryAvailable === true,
+    );
   }
   if (payload?.status !== 'completed') {
     throw new QuickReadServiceError('Quick Read is still processing. Check again in a moment.', 'processing', false, input.retryFailed);

@@ -1,6 +1,5 @@
-import { useEffect } from 'react';
+import { Component, type ReactNode, useEffect } from 'react';
 import { StyleSheet } from 'react-native';
-import { BlurMask, Canvas, Group, Path } from '@shopify/react-native-skia';
 import Animated, { Easing, useDerivedValue, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { colors } from './theme';
@@ -26,6 +25,40 @@ const RIM_STROKE_WIDTH = 2.8;
 const RIM_BLUR = 0.6;
 const RIM_OPACITY = 0.95;
 const CORE_STROKE_WIDTH = 2;
+
+type SkiaModule = typeof import('@shopify/react-native-skia');
+
+let skia: SkiaModule | null = null;
+try {
+  // The decorative ring must not prevent the app root from mounting when an
+  // existing dev client has not yet been rebuilt with Skia's native module.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  skia = require('@shopify/react-native-skia') as SkiaModule;
+} catch {
+  skia = null;
+}
+
+function FallbackRing({ radius }: { radius: number }) {
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, { borderColor: colors.flow, borderRadius: radius, borderWidth: RIM_STROKE_WIDTH, opacity: RIM_OPACITY }]}
+      testID="action-button-ring-fallback"
+    />
+  );
+}
+
+class RingAccentErrorBoundary extends Component<{ children: ReactNode; radius: number }, { hasError: boolean }> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  render() {
+    return this.state.hasError ? <FallbackRing radius={this.props.radius} /> : this.props.children;
+  }
+}
 
 /**
  * A thin neon ring that starts at the top-center of a button and traces both
@@ -59,28 +92,36 @@ export function ActionButtonRingAccent({ height, radius, width }: { height: numb
 
   if (width <= 0 || height <= 0) return null;
 
+  if (!skia) {
+    return <FallbackRing radius={radius} />;
+  }
+
+  const { BlurMask, Canvas, Group, Path } = skia;
+
   const { leftPath, rightPath } = ringHalfPaths(width, height, radius);
 
   return (
-    <Animated.View pointerEvents="none" style={StyleSheet.absoluteFill} testID="action-button-ring-accent">
-      <Canvas style={StyleSheet.absoluteFill}>
-        <Group opacity={ringOpacity}>
-          <Path color={colors.flow} end={end} opacity={GLOW_OPACITY} path={leftPath} start={0} strokeCap="round" strokeWidth={glowStrokeWidth} style="stroke">
-            <BlurMask blur={glowBlur} style="normal" />
-          </Path>
-          <Path color={colors.flow} end={end} opacity={GLOW_OPACITY} path={rightPath} start={0} strokeCap="round" strokeWidth={glowStrokeWidth} style="stroke">
-            <BlurMask blur={glowBlur} style="normal" />
-          </Path>
-          <Path color={colors.flow} end={end} opacity={RIM_OPACITY} path={leftPath} start={0} strokeCap="round" strokeWidth={RIM_STROKE_WIDTH} style="stroke">
-            <BlurMask blur={RIM_BLUR} style="normal" />
-          </Path>
-          <Path color={colors.flow} end={end} opacity={RIM_OPACITY} path={rightPath} start={0} strokeCap="round" strokeWidth={RIM_STROKE_WIDTH} style="stroke">
-            <BlurMask blur={RIM_BLUR} style="normal" />
-          </Path>
-          <Path color={colors.white} end={end} path={leftPath} start={0} strokeCap="round" strokeWidth={CORE_STROKE_WIDTH} style="stroke" />
-          <Path color={colors.white} end={end} path={rightPath} start={0} strokeCap="round" strokeWidth={CORE_STROKE_WIDTH} style="stroke" />
-        </Group>
-      </Canvas>
-    </Animated.View>
+    <RingAccentErrorBoundary radius={radius}>
+      <Animated.View pointerEvents="none" style={StyleSheet.absoluteFill} testID="action-button-ring-accent">
+        <Canvas style={StyleSheet.absoluteFill}>
+          <Group opacity={ringOpacity}>
+            <Path color={colors.flow} end={end} opacity={GLOW_OPACITY} path={leftPath} start={0} strokeCap="round" strokeWidth={glowStrokeWidth} style="stroke">
+              <BlurMask blur={glowBlur} style="normal" />
+            </Path>
+            <Path color={colors.flow} end={end} opacity={GLOW_OPACITY} path={rightPath} start={0} strokeCap="round" strokeWidth={glowStrokeWidth} style="stroke">
+              <BlurMask blur={glowBlur} style="normal" />
+            </Path>
+            <Path color={colors.flow} end={end} opacity={RIM_OPACITY} path={leftPath} start={0} strokeCap="round" strokeWidth={RIM_STROKE_WIDTH} style="stroke">
+              <BlurMask blur={RIM_BLUR} style="normal" />
+            </Path>
+            <Path color={colors.flow} end={end} opacity={RIM_OPACITY} path={rightPath} start={0} strokeCap="round" strokeWidth={RIM_STROKE_WIDTH} style="stroke">
+              <BlurMask blur={RIM_BLUR} style="normal" />
+            </Path>
+            <Path color={colors.white} end={end} path={leftPath} start={0} strokeCap="round" strokeWidth={CORE_STROKE_WIDTH} style="stroke" />
+            <Path color={colors.white} end={end} path={rightPath} start={0} strokeCap="round" strokeWidth={CORE_STROKE_WIDTH} style="stroke" />
+          </Group>
+        </Canvas>
+      </Animated.View>
+    </RingAccentErrorBoundary>
   );
 }

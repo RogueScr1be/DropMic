@@ -205,6 +205,32 @@ describe('Quick Read service', () => {
     });
   });
 
+  it('gives silent audio a new-take recovery path without authorizing a retry', async () => {
+    mockedSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { is_anonymous: false } } },
+      error: null,
+    });
+    mockedSupabase.rpc.mockResolvedValue({
+      data: { id: 'run-1', audio_object_path: 'quick-read/user/attempt/source.wav', status: 'completed' },
+      error: null,
+    });
+    mockedSupabase.functions.invoke.mockResolvedValue({
+      data: { status: 'failed', error: 'empty_transcription', retryAvailable: true },
+      error: null,
+    });
+
+    await expect(startQuickRead({
+      attemptId: 'attempt-1',
+      audioUri: 'blob:local',
+      audioExtension: 'wav',
+      idempotencyKey: 'key-1',
+    })).rejects.toMatchObject({
+      code: 'empty_transcription',
+      message: 'We could not hear speech in that recording. Make a new Drop and speak while the live meter moves, then choose Upload again. Your saved Drop remains on this device.',
+      retryAvailable: false,
+    });
+  });
+
   it('reads the safe failure code from an HTTP error response body', async () => {
     mockedSupabase.auth.getSession.mockResolvedValue({
       data: { session: { user: { is_anonymous: false } } },

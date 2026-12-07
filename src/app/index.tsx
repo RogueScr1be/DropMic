@@ -6,6 +6,7 @@ import { SignupFlow } from '@/features/auth/SignupFlow';
 import { useAuthFlowStore } from '@/features/auth/auth-flow-store';
 import { clearUnclaimedAttempt, getUnclaimedAttempt, saveAndVerifyUnclaimedAttempt, type UnclaimedAttempt } from '@/features/auth/auth-recovery';
 import { canResumeQuickReadAfterAuth, clearPendingQuickReadIntent, getPendingQuickReadIntent, savePendingQuickReadIntent } from '@/features/auth/post-auth-quick-read-intent';
+import { findRecoverableQuickReadTake } from '@/features/auth/post-auth-quick-read-recovery';
 import { claimChallengeAttempt, claimUnclaimedAttempt, getOwnedAttemptId, getSession } from '@/features/auth/auth-service';
 import { isSupabaseConfigured, supabase } from '@/features/auth/auth-client';
 import { useCompletionBell } from '@/features/completion/completion-sound';
@@ -131,6 +132,16 @@ import { shareDropCard } from '@/features/share/share-service';
 
 type ExperiencePhase = FirstUsePhase | 'interrupted' | 'error';
 
+type AuthQuickReadHandoff = {
+  authPath: 'anonymous_conversion' | 'existing_sign_in' | null;
+  clientAttemptId: string;
+  audioUri: string;
+  generation: number;
+  idempotencyKey: string;
+  ownerId: string;
+  serverAttemptId: string;
+};
+
 const COMPLETION_HEADLINES = ['Great Job!'] as const;
 
 /**
@@ -198,6 +209,8 @@ function DropMicMainScreen() {
   const [isQuickReadVisible, setIsQuickReadVisible] = useState(false);
   const [quickReadAutoStart, setQuickReadAutoStart] = useState(false);
   const [postAuthUploadConsent, setPostAuthUploadConsent] = useState(false);
+  const [postAuthUploadStatus, setPostAuthUploadStatus] = useState<'pending' | 'started' | 'failed'>('pending');
+  const [recoveryStarting, setRecoveryStarting] = useState(false);
   const [practiceFixCue, setPracticeFixCue] = useState<string | null>(null);
   const [isSettingsVisible, setIsSettingsVisible] = useState(false);
   const settingsButtonRef = useRef<View>(null);
@@ -253,6 +266,10 @@ function DropMicMainScreen() {
   const startInFlight = useRef(false);
   const authIntentGenerationRef = useRef(0);
   const authResumeInFlightRef = useRef(false);
+  const authQuickReadHandoffRef = useRef<AuthQuickReadHandoff | null>(null);
+  const authQuickReadDismissInFlightRef = useRef(false);
+  const quickReadHandoffStartedRef = useRef(false);
+  const recoveryStartInFlight = useRef(false);
   const operationGeneration = useRef(0);
   const countdownTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const takeIdentityLifecycleRef = useRef<TakeIdentityLifecycle>(createPendingTakeIdentity(takeIdentity));
@@ -279,6 +296,19 @@ function DropMicMainScreen() {
   const challengeLinkHydrationRef = useRef(0);
   const micFlowSnapshotCoordinatorRef = useRef(createMicFlowSnapshotCoordinator());
   const discardTransientRecordingRef = useRef(audio.discardTransientRecording);
+
+  const invalidateAuthQuickReadHandoff = useCallback((clearIntent = true) => {
+    authIntentGenerationRef.current += 1;
+    authQuickReadHandoffRef.current = null;
+    authQuickReadDismissInFlightRef.current = false;
+    quickReadHandoffStartedRef.current = false;
+    setQuickReadAutoStart(false);
+    setPostAuthUploadStatus('pending');
+    setPostAuthUploadConsent(false);
+    if (clearIntent) {
+      void clearPendingQuickReadIntent();
+    }
+  }, []);
 
   const elapsed = useMemo(
     () => deriveActiveElapsedMs(elapsedMs, startedAtMs, nowMs, selectedDurationSeconds * 1000),
@@ -370,6 +400,33 @@ function DropMicMainScreen() {
       topicId: topic.id,
     };
   }, [completedAtMs, elapsedMs, recordingState, selectedDurationSeconds, takeIdentity.clientAttemptId, topic.id]);
+
+  const validateAuthQuickReadHandoff = useCallback(async (handoff: AuthQuickReadHandoff) => {
+    const [intent, session] = await Promise.all([getPendingQuickReadIntent(), getSession()]);
+    if (
+      authQuickReadHandoffRef.current !== handoff ||
+      handoff.generation !== authIntentGenerationRef.current ||
+      takeIdentityLifecycleRef.current.identity.clientAttemptId !== handoff.clientAttemptId ||
+      currentAttempt?.clientAttemptId !== handoff.clientAttemptId ||
+      recordingUri !== handoff.audioUri ||
+      useRecordingStore.getState().state !== 'completed' ||
+      session?.user?.id !== handoff.ownerId ||
+      handoff.idempotencyKey !== takeIdentityLifecycleRef.current.identity.quickReadIdempotencyKey
+    ) {
+      return false;
+    }
+    return canResumeQuickReadAfterAuth({
+      intent,
+      currentIdentity: takeIdentityLifecycleRef.current.identity,
+      currentAttemptId: currentAttempt?.clientAttemptId ?? null,
+      recordingCompleted: true,
+      localAudioUri: recordingUri,
+      claimedAttemptId: handoff.serverAttemptId,
+      claimedOwnerId: handoff.ownerId,
+      sessionOwnerId: session.user.id,
+      authPath: handoff.authPath,
+    });
+  }, [currentAttempt, recordingUri]);
 
   useEffect(() => {
     let cancelled = false;
@@ -491,6 +548,10 @@ function DropMicMainScreen() {
 
   const handleMicFlowAuthTransition = useCallback((session: Awaited<ReturnType<typeof getSession>>) => {
     const nextOwnerId = session?.user?.id ?? null;
+    const stagedHandoff = authQuickReadHandoffRef.current;
+    if (stagedHandoff && stagedHandoff.ownerId !== nextOwnerId) {
+      invalidateAuthQuickReadHandoff(false);
+    }
     authEventSeenRef.current = true;
     currentAuthOwnerRef.current = session?.user && !session.user.is_anonymous ? session.user.id : null;
     if (retainedTakeHydratorRef.current.ownerId !== nextOwnerId || !retainedTakeHydratorRef.current.initialized) {
@@ -511,7 +572,7 @@ function DropMicMainScreen() {
     if (captured && captured.userId !== nextOwnerId) {
       setMicFlowStatus('unprotected');
     }
-  }, []);
+  }, [invalidateAuthQuickReadHandoff]);
 
   useEffect(() => {
     void getUnclaimedAttempt().then(setRecoveryAttempt);
@@ -605,12 +666,16 @@ function DropMicMainScreen() {
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active' && authQuickReadHandoffRef.current && !quickReadHandoffStartedRef.current) {
+        invalidateAuthQuickReadHandoff(false);
+        setIsAuthFlowVisible(false);
+      }
       if (nextState === 'active') {
         void refreshMicFlowSnapshot();
       }
     });
     return () => subscription.remove();
-  }, [refreshMicFlowSnapshot]);
+  }, [invalidateAuthQuickReadHandoff, refreshMicFlowSnapshot]);
 
   const submitMicFlowCompletion = useCallback(async (useSave: boolean | null) => {
     const pending = pendingMicFlowCompletionRef.current;
@@ -732,9 +797,7 @@ function DropMicMainScreen() {
   }, [refreshOwnerTakes, selectedDurationSeconds, takeTwoBaselineRunId, topic.category, topic.id, topic.prompt]);
 
   const beginNewTake = useCallback((comparisonBaselineRunId: string | null = null, nextTakeIdentity = createTakeIdentity()) => {
-    authIntentGenerationRef.current += 1;
-    void clearPendingQuickReadIntent();
-    setPostAuthUploadConsent(false);
+    invalidateAuthQuickReadHandoff();
     setPracticeFixCue(null);
     micFlowIdentityGenerationRef.current += 1;
     micFlowIdentityRef.current = null;
@@ -751,7 +814,7 @@ function DropMicMainScreen() {
     setMicFlowStatus('idle');
     setMicFlowSavePromptVisible(false);
     setRetainedTakeStartPromptVisible(false);
-  }, []);
+  }, [invalidateAuthQuickReadHandoff]);
 
   const reportChallengeTransitionStage = useCallback((stage: ChallengeTransitionStage) => {
     if (__DEV__) {
@@ -903,6 +966,50 @@ function DropMicMainScreen() {
     });
     setCompletedTakeHidden(false);
   }, [audio, dispatch]);
+
+  const resumeRecoveredQuickRead = useCallback(async () => {
+    if (recoveryStartInFlight.current) {
+      return;
+    }
+    recoveryStartInFlight.current = true;
+    setRecoveryStarting(true);
+    try {
+      const [attempt, intent] = await Promise.all([getUnclaimedAttempt(), getPendingQuickReadIntent()]);
+      if (!attempt) {
+        setPostAuthUploadConsent(false);
+        setActionError('This saved Drop is no longer waiting for account setup. Choose Upload again from a completed Drop.');
+        return;
+      }
+      setRecoveryAttempt(attempt);
+      let recoverableTake: SavedDrop | null = null;
+      if (intent?.preAuthOwnerId) {
+        const drops = await getSavedDrops(intent.preAuthOwnerId);
+        recoverableTake = findRecoverableQuickReadTake({ attempt, intent, drops });
+      }
+      authIntentGenerationRef.current += 1;
+      if (recoverableTake) {
+        showRetainedCompletedTake(recoverableTake);
+        setPostAuthUploadConsent(true);
+      } else {
+        setPostAuthUploadConsent(false);
+        setActionError(intent
+          ? 'The saved Quick Read approval could not be verified. Sign in to keep this Drop, then choose Upload again.'
+          : 'The earlier Quick Read approval expired. Sign in to keep this Drop, then choose Upload again.');
+      }
+      setAuthFlowMode('conversion');
+      setIsSettingsVisible(false);
+      setIsAuthFlowVisible(true);
+    } catch {
+      setPostAuthUploadConsent(false);
+      setActionError('The saved Drop could not be verified. Sign in to keep it, then choose Upload again.');
+      setAuthFlowMode('conversion');
+      setIsSettingsVisible(false);
+      setIsAuthFlowVisible(true);
+    } finally {
+      recoveryStartInFlight.current = false;
+      setRecoveryStarting(false);
+    }
+  }, [showRetainedCompletedTake]);
 
   const clearCountdown = useCallback(() => {
     if (countdownTimer.current) {
@@ -1622,6 +1729,7 @@ function DropMicMainScreen() {
         }
         authIntentGenerationRef.current += 1;
         setPostAuthUploadConsent(true);
+        setPostAuthUploadStatus('pending');
         setAuthFlowMode('conversion');
         setIsSettingsVisible(false);
         setIsAuthFlowVisible(true);
@@ -1657,13 +1765,13 @@ function DropMicMainScreen() {
     }
   }, [currentAttempt, micFlowSavePromptVisible, recordingUri, requiresNewDropAfterDevLogin, serverAttemptId]);
 
-  const resumeQuickReadAfterClaim = useCallback(async (claim: { serverAttemptId: string; clientAttemptId: string; ownerId: string }) => {
-    if (authResumeInFlightRef.current) return;
+  const resumeQuickReadAfterClaim = useCallback(async (claim: { serverAttemptId: string; clientAttemptId: string; ownerId: string; authPath: 'anonymous_conversion' | 'existing_sign_in' | null }) => {
+    if (authResumeInFlightRef.current) return false;
     authResumeInFlightRef.current = true;
     const generation = authIntentGenerationRef.current;
     try {
       const [intent, session] = await Promise.all([getPendingQuickReadIntent(), getSession()]);
-      if (generation !== authIntentGenerationRef.current) return;
+      if (generation !== authIntentGenerationRef.current) return false;
       const identity = takeIdentityLifecycleRef.current.identity;
       if (!canResumeQuickReadAfterAuth({
         intent,
@@ -1674,20 +1782,112 @@ function DropMicMainScreen() {
         claimedAttemptId: claim.serverAttemptId,
         claimedOwnerId: claim.ownerId,
         sessionOwnerId: session?.user && !session.user.is_anonymous ? session.user.id : null,
-      }) || claim.clientAttemptId !== intent?.clientAttemptId) return;
-      await clearPendingQuickReadIntent();
-      if (generation !== authIntentGenerationRef.current || takeIdentityLifecycleRef.current.identity.clientAttemptId !== claim.clientAttemptId) return;
+        authPath: claim.authPath,
+      }) || claim.clientAttemptId !== intent?.clientAttemptId) return false;
+      if (!recordingUri) return false;
+      if (generation !== authIntentGenerationRef.current || takeIdentityLifecycleRef.current.identity.clientAttemptId !== claim.clientAttemptId) return false;
       setServerAttemptBinding({ clientAttemptId: claim.clientAttemptId, serverAttemptId: claim.serverAttemptId });
+      authQuickReadHandoffRef.current = {
+        authPath: claim.authPath,
+        clientAttemptId: claim.clientAttemptId,
+        audioUri: recordingUri,
+        generation,
+        idempotencyKey: identity.quickReadIdempotencyKey,
+        ownerId: claim.ownerId,
+        serverAttemptId: claim.serverAttemptId,
+      };
+      quickReadHandoffStartedRef.current = false;
+      setPostAuthUploadStatus('pending');
       setPostAuthUploadConsent(false);
       setIsAuthFlowVisible(false);
-      setQuickReadAutoStart(true);
-      setIsQuickReadVisible(true);
+      return true;
     } catch {
       setActionError('Your account is ready, but Quick Read could not resume automatically. Your saved Drop is still available.');
+      return false;
     } finally {
       authResumeInFlightRef.current = false;
     }
   }, [currentAttempt, recordingUri]);
+
+  const presentQuickReadAfterAuthDismiss = useCallback(async () => {
+    const handoff = authQuickReadHandoffRef.current;
+    if (!handoff || authQuickReadDismissInFlightRef.current || quickReadHandoffStartedRef.current) {
+      return;
+    }
+    if (AppState.currentState !== 'active') {
+      invalidateAuthQuickReadHandoff(false);
+      return;
+    }
+    authQuickReadDismissInFlightRef.current = true;
+    try {
+      if (!await validateAuthQuickReadHandoff(handoff)) {
+        if (authQuickReadHandoffRef.current !== handoff) {
+          return;
+        }
+        authQuickReadHandoffRef.current = null;
+        setPostAuthUploadStatus('failed');
+        setActionError('Your saved Drop changed before Quick Read could open. Choose Upload again to start a new handoff.');
+        void clearPendingQuickReadIntent();
+        return;
+      }
+      setQuickReadAutoStart(false);
+      setIsQuickReadVisible(true);
+    } catch {
+      if (authQuickReadHandoffRef.current !== handoff) {
+        return;
+      }
+      authQuickReadHandoffRef.current = null;
+      setPostAuthUploadStatus('failed');
+      setActionError('Quick Read could not open automatically. Your saved Drop is still available; choose Upload again.');
+      void clearPendingQuickReadIntent();
+    }
+  }, [invalidateAuthQuickReadHandoff, validateAuthQuickReadHandoff]);
+
+  const startQuickReadAfterNativeShow = useCallback(async () => {
+    const handoff = authQuickReadHandoffRef.current;
+    if (!handoff || quickReadHandoffStartedRef.current) {
+      return;
+    }
+    quickReadHandoffStartedRef.current = true;
+    try {
+      if (!await validateAuthQuickReadHandoff(handoff)) {
+        if (authQuickReadHandoffRef.current !== handoff) {
+          return;
+        }
+        authQuickReadHandoffRef.current = null;
+        setQuickReadAutoStart(false);
+        setIsQuickReadVisible(false);
+        setPostAuthUploadStatus('failed');
+        setActionError('Your saved Drop changed before Quick Read could start. Choose Upload again to try again.');
+        void clearPendingQuickReadIntent();
+        return;
+      }
+      await clearPendingQuickReadIntent();
+      if (authQuickReadHandoffRef.current !== handoff) {
+        return;
+      }
+      if (AppState.currentState !== 'active') {
+        authQuickReadHandoffRef.current = null;
+        setQuickReadAutoStart(false);
+        setIsQuickReadVisible(false);
+        setPostAuthUploadStatus('pending');
+        return;
+      }
+      authQuickReadHandoffRef.current = null;
+      setPostAuthUploadStatus('started');
+      setQuickReadAutoStart(true);
+    } catch {
+      if (authQuickReadHandoffRef.current !== handoff) {
+        return;
+      }
+      authQuickReadHandoffRef.current = null;
+      setQuickReadAutoStart(false);
+      setIsQuickReadVisible(false);
+      setPostAuthUploadStatus('failed');
+      setActionError('Quick Read could not start automatically. Your saved Drop is still available; choose Upload again.');
+      void clearPendingQuickReadIntent();
+    }
+  }, [validateAuthQuickReadHandoff]);
 
   // Lifted out of CompletionView so the "Upload & get my Quick Read" primary action
   // can live in the floating MorphingDropDock's review content instead — same guard,
@@ -1961,8 +2161,9 @@ function DropMicMainScreen() {
                   <View style={styles.recoveryBanner}>
                     <Text style={styles.recoveryBannerText}>You have a completed local take ready to claim.</Text>
                     <ActionButton
-                      label="Resume Quick Read setup"
-                      onPress={() => setIsAuthFlowVisible(true)}
+                      disabled={recoveryStarting}
+                      label={recoveryStarting ? 'Preparing Quick Read setup…' : 'Resume Quick Read setup'}
+                      onPress={() => { void resumeRecoveredQuickRead(); }}
                       secondary
                     />
                   </View>
@@ -2140,8 +2341,9 @@ function DropMicMainScreen() {
       <SignupFlow
         attempt={currentAttempt ?? recoveryAttempt}
         autoResumeUpload={postAuthUploadConsent}
+        autoResumeStatus={postAuthUploadStatus}
         mode={authFlowMode}
-        onAttemptClaimed={({ serverAttemptId: claimedAttemptId, clientAttemptId, ownerId }) => {
+        onAttemptClaimed={({ serverAttemptId: claimedAttemptId, clientAttemptId, ownerId, authPath }) => {
           const binding = bindServerAttemptForSelectedTake({
             requestOwnerId: ownerId,
             currentOwnerId: currentAuthOwnerRef.current,
@@ -2150,20 +2352,17 @@ function DropMicMainScreen() {
             serverAttemptId: claimedAttemptId,
           });
           if (binding) setServerAttemptBinding(binding);
-          void resumeQuickReadAfterClaim({ serverAttemptId: claimedAttemptId, clientAttemptId, ownerId });
+          return resumeQuickReadAfterClaim({ serverAttemptId: claimedAttemptId, clientAttemptId, ownerId, authPath });
         }}
         onDeveloperLogin={handleDeveloperLogin}
+        onDismiss={() => void presentQuickReadAfterAuthDismiss()}
         onClose={() => {
-          authIntentGenerationRef.current += 1;
-          void clearPendingQuickReadIntent();
-          setPostAuthUploadConsent(false);
+          invalidateAuthQuickReadHandoff();
           setIsAuthFlowVisible(false);
           void refreshRecoveryAttempt();
         }}
         onSignedOut={() => {
-          authIntentGenerationRef.current += 1;
-          void clearPendingQuickReadIntent();
-          setPostAuthUploadConsent(false);
+          invalidateAuthQuickReadHandoff();
           handleMicFlowAuthTransition(null);
           setMicFlowSnapshotLoading(false);
           setMicFlowSavePromptVisible(false);
@@ -2176,18 +2375,14 @@ function DropMicMainScreen() {
         onClose={() => setIsSettingsVisible(false)}
         origin={settingsOrigin}
         onOpenSignIn={() => {
-          authIntentGenerationRef.current += 1;
-          void clearPendingQuickReadIntent();
-          setPostAuthUploadConsent(false);
+          invalidateAuthQuickReadHandoff();
           setAuthFlowMode('sign-in');
           useAuthFlowStore.getState().setStep('sign_in_email');
           setIsQuickReadVisible(false);
           setIsAuthFlowVisible(true);
         }}
         onSignedOut={() => {
-          authIntentGenerationRef.current += 1;
-          void clearPendingQuickReadIntent();
-          setPostAuthUploadConsent(false);
+          invalidateAuthQuickReadHandoff();
           handleMicFlowAuthTransition(null);
           setMicFlowSnapshotLoading(false);
           setMicFlowSavePromptVisible(false);
@@ -2204,7 +2399,11 @@ function DropMicMainScreen() {
         audioUri={recordingUri}
         category={topic.category}
         idempotencyKey={takeIdentity.quickReadIdempotencyKey}
+        onShow={() => void startQuickReadAfterNativeShow()}
         onClose={(options) => {
+          if (authQuickReadHandoffRef.current) {
+            invalidateAuthQuickReadHandoff();
+          }
           setIsQuickReadVisible(false);
           if (ownerTakes.playback.state === 'playing' || ownerTakes.playback.state === 'loading') {
             void ownerTakes.stopPlayback();

@@ -39,6 +39,7 @@ export function QuickReadFlow({
   audioUri,
   idempotencyKey,
   onClose,
+  onShow,
   onOpenPlus,
   onPracticeFix,
   onTakeTwo,
@@ -58,6 +59,7 @@ export function QuickReadFlow({
   audioUri: string | null;
   idempotencyKey: string;
   onClose: (options?: { preserveTakeTwoBaseline?: boolean }) => void;
+  onShow?: () => void;
   onOpenPlus?: () => void;
   /** Free-only: starts a separate unscored 30s practice take for the given drill cue. */
   onPracticeFix?: (cue: string) => void;
@@ -141,6 +143,8 @@ export function QuickReadFlow({
   // ref alone gives it nothing to react to.
   const [ownerConfirmed, setOwnerConfirmed] = useState(false);
   const [backendAvailable, setBackendAvailable] = useState(true);
+  const nativeShownRef = useRef(false);
+  const [nativeShowVersion, setNativeShowVersion] = useState(0);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -454,14 +458,15 @@ export function QuickReadFlow({
   useEffect(() => {
     if (!visible) {
       autoStartHandled.current = false;
+      nativeShownRef.current = false;
       return;
     }
-    if (!autoStart || autoStartHandled.current || (!ownerConfirmed && backendAvailable)) {
+    if (!autoStart || !nativeShownRef.current || autoStartHandled.current || (!ownerConfirmed && backendAvailable)) {
       return;
     }
     autoStartHandled.current = true;
     void run();
-  }, [autoStart, backendAvailable, ownerConfirmed, run, visible]);
+  }, [autoStart, backendAvailable, nativeShowVersion, ownerConfirmed, run, visible]);
 
   const startTakeTwo = () => {
     if (!currentRunId || !onTakeTwo || takeTwoInFlight.current) {
@@ -494,7 +499,18 @@ export function QuickReadFlow({
   };
 
   return (
-    <Modal accessibilityViewIsModal animationType="slide" onRequestClose={() => close()} transparent visible={visible}>
+    <Modal
+      accessibilityViewIsModal
+      animationType="slide"
+      onRequestClose={() => close()}
+      onShow={() => {
+        nativeShownRef.current = true;
+        setNativeShowVersion((version) => version + 1);
+        onShow?.();
+      }}
+      transparent
+      visible={visible}
+    >
       {currentStep === 'processing' ? (
         // A genuine full-screen takeover for the liquid loader — no sheet, no
         // white header bar, edge-to-edge including behind the status bar
