@@ -1,3 +1,5 @@
+import { describe, expect, it } from '@jest/globals';
+
 import { UNVERIFIED_FIX_DRILL } from '../../../supabase/functions/_shared/dropmic-rubric';
 import { canBeginPracticeFix, hasVerifiedFix, planResultCtas, practiceFixBannerText, PRACTICE_FIX_DURATION_SECONDS } from './practice-fix';
 

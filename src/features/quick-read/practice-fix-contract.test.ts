@@ -17,7 +17,7 @@ describe('Practice Fix contract', () => {
 
   it('starts a separate, never-linked take so it can never become a Take Two baseline', () => {
     expect(appSource).toContain("import { createPracticeFixTake, PRACTICE_FIX_DURATION_SECONDS } from '@/features/quick-read/practice-fix-journey';");
-    expect(appSource).toContain('const beginPracticeFix = useCallback((cue: string) => {');
+    expect(appSource).toContain('const beginPracticeFix = useCallback((cue: string, sourceTakeId?: string) => {');
     // beginNewTake(null, ...) — never carries a comparisonBaselineRunId, so
     // persistLocalCompletedTake's Take Two linking/pairing path never triggers.
     expect(appSource).toContain('beginNewTake(null, nextTake.identity);');
