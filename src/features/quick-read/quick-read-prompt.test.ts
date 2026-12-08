@@ -23,6 +23,10 @@ describe('DropMic rubric provider prompt', () => {
     expect(prompt).toContain('<task_prompt>\nTell me about a challenge.\n</task_prompt>');
     expect(DROPMIC_RUBRIC_VERSION).toBe('dropmic-message-v1');
     expect(FEEDBACK_SYSTEM_PROMPT).toContain('Do not assess vocal delivery, confidence, emotion, charisma, pronunciation, accent');
+    expect(FEEDBACK_SYSTEM_PROMPT).toContain('One developed idea can earn full credit in 30 seconds');
+    expect(FEEDBACK_SYSTEM_PROMPT).toContain('A wholly unrelated answer has task_alignment=0');
+    expect(FEEDBACK_SYSTEM_PROMPT).toContain('each rationale agrees with its numeric anchor');
+    expect(FEEDBACK_SYSTEM_PROMPT).toContain('unsupported language');
   });
 
   it('keeps the server task map aligned with DropMic’s shipped core prompts', () => {
