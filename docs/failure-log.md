@@ -557,6 +557,12 @@
 - Guardrail: derive strength, fix, and duration-neutral drill from the same server-side rubric score; use a verified transcript span before naming a fix, and require a distinct repeated four-word phrase before selecting repetition. If support is insufficient, offer a clearly labeled future challenge. Tests cover contradictory, supported, and missing evidence; the base score remains unchanged.
 - Limit: an exact repeated phrase does not prove the entire assessment is semantically correct. Monitor future content-free diagnostic rates and review coaching quality through consented QA, without logging speech or transcript text.
 
+## Evaluator revision and saved-result replay (2026-12-08)
+
+- Category: scoring contract. The prior evaluator prompt did not explicitly distinguish short complete answers from underdeveloped ones, or a wholly unrelated answer from a partially relevant one. An all-zero but assessable response was classified as `unscorable_evaluation` instead of task not met.
+- Guardrail: v2 instructions state the task and duration distinctions and require the rationale to agree with its anchor; an assessable all-zero response now carries `taskMet: false` with no displayed overall score. Persisted v1 results retain their original evaluator version and remain readable. Tests cover old/new replay and the all-zero legacy/v2 response paths.
+- Limit: prompt instructions and exact-span checks cannot prove that model judgments are semantically correct. Do not call this calibrated until consented human-reference and model comparison gates pass.
+
 ## Post-code intent lost and first-use state misrepresented (2026-12-01)
 
 - Symptom: OTP completion returned to the saved take without resuming its explicitly requested upload; a Free picker started on locked 60 seconds; absent Flow data was labeled Unavailable.

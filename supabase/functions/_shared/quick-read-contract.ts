@@ -1,7 +1,7 @@
 // @ts-ignore Deno requires explicit extensions for local function imports.
 import { calculateRubricDimensionScores, RUBRIC_ANCHORS, RUBRIC_CRITERION_IDS, summarizeRubric, type RubricAssessment, type RubricCriterionId, type RubricScoreMap } from './dropmic-rubric.ts';
 // @ts-ignore Deno requires explicit extensions for local function imports.
-import { DROPMIC_EVALUATOR_PROMPT_VERSION, DROPMIC_RESULT_CONTRACT_VERSION, DROPMIC_RUBRIC_VERSION, DROPMIC_TASK_PROFILE_VERSION } from './quick-read-versions.ts';
+import { DROPMIC_EVALUATOR_PROMPT_VERSION, DROPMIC_RESULT_CONTRACT_VERSION, DROPMIC_RUBRIC_VERSION, DROPMIC_TASK_PROFILE_VERSION, SUPPORTED_DROPMIC_EVALUATOR_PROMPT_VERSIONS } from './quick-read-versions.ts';
 
 export { DROPMIC_RESULT_CONTRACT_VERSION };
 
@@ -184,7 +184,9 @@ export function parseQuickReadResult(value: unknown): QuickReadResult | null {
     const expectedVersion = record.rubricVersion ?? record.rubric_version;
     const taskProfileVersion = record.taskProfileVersion ?? record.task_profile_version;
     const evaluatorPromptVersion = record.evaluatorPromptVersion ?? record.evaluator_prompt_version;
-    if (expectedVersion !== DROPMIC_RUBRIC_VERSION || taskProfileVersion !== DROPMIC_TASK_PROFILE_VERSION || evaluatorPromptVersion !== DROPMIC_EVALUATOR_PROMPT_VERSION) return null;
+    if (expectedVersion !== DROPMIC_RUBRIC_VERSION || taskProfileVersion !== DROPMIC_TASK_PROFILE_VERSION ||
+      typeof evaluatorPromptVersion !== 'string' ||
+      !(SUPPORTED_DROPMIC_EVALUATOR_PROMPT_VERSIONS as readonly string[]).includes(evaluatorPromptVersion)) return null;
     for (const key of ['strength', 'improvement', 'nextDrill'] as const) {
       if (typeof record[key] !== 'string' || !isShortCoaching(record[key] as string)) return null;
     }
@@ -201,7 +203,7 @@ export function parseQuickReadResult(value: unknown): QuickReadResult | null {
       nextDrill: (record.nextDrill as string).trim(),
       rubricVersion: DROPMIC_RUBRIC_VERSION,
       taskProfileVersion: DROPMIC_TASK_PROFILE_VERSION,
-      evaluatorPromptVersion: DROPMIC_EVALUATOR_PROMPT_VERSION,
+      evaluatorPromptVersion,
       rubricScores,
       ...(rubricEvidence ? { rubricEvidence } : {}),
       taskMet,
@@ -280,9 +282,9 @@ export function parseFeedbackResponse(payload: unknown, transcript: string): Fee
     reasonCode: RUBRIC_ANCHORS[id].reasons[raw.criteria[id].score],
   }])) as RubricAssessment;
   const summary = summarizeRubric(assessment, transcript);
-  if (summary.totalPoints === 0) {
-    return { ok: false, code: 'unscorable_evaluation', diagnostics: { field: 'output', reason: 'unscorable' } };
-  }
+  // An assessable, wholly off-task take is a task mismatch, even when every
+  // criterion scores zero. The v2 UI withholds its overall score; legacy
+  // clients receive task_not_met in shapeQuickReadResponse.
   return {
     ok: true,
     result: {

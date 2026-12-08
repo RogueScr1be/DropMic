@@ -952,3 +952,20 @@ Removing owner-lineage checks entirely would weaken the fail-closed distinction 
 ## 2026-12-03 — Arm automatic resume from the recovery entrypoint
 
 The first controlled post-PR #9 handoff verified the OTP and claimed the completed take, but stopped at the account-ready sheet with no Quick Read run. The recovery banner currently opens `SignupFlow` without setting the explicit post-auth upload-consent state, so the awaited claim callback is not asked to resume. Preserve the fail-closed behavior and add the consent-bearing recovery entrypoint before leaving PR #9 draft; do not make `Done` or a manual Upload tap stand in for the approved request.
+# 2026-12-08 — Version evaluator guidance without changing score weights
+
+## Context
+
+DropMic already uses sixteen 0–2 criteria and derives the four dimensions and overall score in code. A new scoring brief calls for more reliable task, duration, and evidence interpretation before the next TestFlight candidate.
+
+## Decision
+
+Keep the rubric anchors, model, schema, entitlement boundary, and 32-point denominator. Version the evaluator instructions as v2; accept both v1 and v2 when reading stored results, preserving the stored provenance. Treat an assessable all-zero response as task not met rather than a provider failure. Do not send a second model request to generate coaching.
+
+## Alternatives and tradeoffs
+
+A stronger model or second-pass judge may improve semantic accuracy but raises latency and per-read cost without a benchmark. Hard-coded phrase detectors cannot reliably decide semantic relevance, dialect, or purposeful repetition. Prompt guidance is cheap and reversible, but its effect remains unproven until blinded comparison with human-scored takes. Withheld Plus evidence must not change the core score or coaching.
+
+## Refactor trigger and rollback
+
+Compare models and prompt versions on consented, varied examples; change the model or anchors only when the agreed quality gate supports it. Roll back by redeploying the prior `quick-read` function, while retaining v1/v2 result parsing so saved results remain readable. No schema change is needed.
