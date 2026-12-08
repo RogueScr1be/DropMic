@@ -13,6 +13,8 @@ The 16 anchored Clarity, Structure, Specificity, and Concision checks remain the
 
 ## Acceptance before production
 
+The isolated, opt-in comparison runner is documented in `scripts/quick-read-calibration/README.md`. It uses a frozen v1 system prompt and the current v2 prompt with the same model, task context, schema, and parser. It does not use production attempts or consume daily Quick Reads. The numeric report cannot itself certify semantic accuracy or the quality of the displayed coaching. No consented benchmark has been run yet.
+
 1. Run a consented benchmark of about 200 takes across modes, durations, dialects, short complete answers, off-topic answers, purposeful repetition, and bad transcripts. Use independent human raters and adjudicate disagreement.
 2. Compare v1 and v2 output on the same fixed transcript/task pairs without reusing a production attempt. Check arithmetic and saved replay at 100%, exact evidence resolution at 100%, fresh repeat evaluations within five overall points at least 95%, and within ten points of human reference at least 90%. Investigate every systematic dialect difference and every unsupported delivery or personality claim.
 3. Record per-read input/output tokens, latency, schema failures, task-not-met rate, and cost before considering a stronger model or second-pass judge. These are proposed gates, not measured outcomes.
