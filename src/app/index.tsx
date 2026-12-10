@@ -229,7 +229,6 @@ function DropMicMainScreen() {
   const [retainedCompletedTake, setRetainedCompletedTake] = useState<SavedDrop | null>(null);
   const [retainedTakeOwnerId, setRetainedTakeOwnerId] = useState<string | null>(null);
   const [completedTakeHidden, setCompletedTakeHidden] = useState(false);
-  const [retainedTakeStartPromptVisible, setRetainedTakeStartPromptVisible] = useState(false);
   const [retainedTakeHydrating, setRetainedTakeHydrating] = useState(true);
   const [requiresNewDropAfterDevLogin, setRequiresNewDropAfterDevLogin] = useState(false);
   const [challengeShareLink, setChallengeShareLink] = useState<ChallengeShareLinkRecord | null>(null);
@@ -287,7 +286,6 @@ function DropMicMainScreen() {
   const remainingMs = Math.max(0, selectedDurationSeconds * 1000 - elapsed);
   const statePhase = phaseForRecordingState(recordingState);
   const hasHiddenCompletedTake = recordingState === 'completed' && completedTakeHidden && Boolean(recordingUri);
-  const hasRetainedTakeAvailable = hasHiddenCompletedTake || Boolean(retainedCompletedTake);
   const recoveryPresentation = recoveryPresentationForState({
     hasAuthRecovery: Boolean(recoveryAttempt),
     hasHiddenCompletedTake,
@@ -750,7 +748,6 @@ function DropMicMainScreen() {
     setIsQuickReadVisible(false);
     setMicFlowStatus('idle');
     setMicFlowSavePromptVisible(false);
-    setRetainedTakeStartPromptVisible(false);
   }, []);
 
   const reportChallengeTransitionStage = useCallback((stage: ChallengeTransitionStage) => {
@@ -890,7 +887,6 @@ function DropMicMainScreen() {
     setTakeTwoBaselineRunId(null);
     setPracticeFixCue(null);
     setIsQuickReadVisible(false);
-    setRetainedTakeStartPromptVisible(false);
     micFlowCompletionRef.current = take.clientAttemptId;
     recordingOwnerIdRef.current = take.ownerId;
     audio.retainFinalizedRecording(take.localUri);
@@ -1060,7 +1056,6 @@ function DropMicMainScreen() {
     setRecoveryAttempt(null);
     setRetainedCompletedTake(null);
     setCompletedTakeHidden(false);
-    setRetainedTakeStartPromptVisible(false);
   }, [audio, recordingUri, retainedCompletedTake]);
 
   const closeCompletedTake = useCallback(async () => {
@@ -1273,27 +1268,26 @@ function DropMicMainScreen() {
     }
   }, []);
 
-  const beginRecording = useCallback(async (options?: { keepRetainedTake?: boolean; replaceRetainedTake?: boolean }) => {
+  // A saved take from an earlier session never blocks starting a new one: it
+  // stays fully intact and recoverable (resume it from its own "Resume Saved
+  // Drop" card), so there's nothing here for the person to confirm — this
+  // always resolves as "keep it" (recordingStartDecision's 'start', never
+  // 'confirm-retained-take-replacement'), matching recordingStartDecision's
+  // own `replaceRetainedTake: true` meaning "the ambiguity is already
+  // resolved," not "delete it."
+  const beginRecording = useCallback(async () => {
     if (startInFlight.current || recordingState === 'recording' || displayedPhase !== 'duration_selection') {
-      return;
-    }
-    if (takeTwoBaselineRunId && options?.replaceRetainedTake) {
-      setActionError('Your first take must remain saved while recording Take Two.');
       return;
     }
 
     const hasRetainedTake = Boolean(retainedCompletedTake || (recordingState === 'completed' && recordingUri));
     const startDecision = recordingStartDecision({
       hasRetainedTake,
-      replaceRetainedTake: Boolean(options?.replaceRetainedTake || options?.keepRetainedTake),
+      replaceRetainedTake: true,
       retainedTakeHydrating,
     });
     if (startDecision === 'wait-for-retained-take-hydration') {
       setActionError('Checking for a saved take before starting.');
-      return;
-    }
-    if (startDecision === 'confirm-retained-take-replacement') {
-      setRetainedTakeStartPromptVisible(true);
       return;
     }
 
@@ -1307,20 +1301,7 @@ function DropMicMainScreen() {
     setIsStarting(true);
     setActionError(null);
     void trackEvent('recording_started', { dedupeKey: `recording-started:${takeIdentityLifecycleRef.current.identity.clientAttemptId}` });
-    if (hasRetainedTake && options?.replaceRetainedTake) {
-      try {
-        await deleteRetainedCompletedTake(recordingUri);
-        if (recordingState === 'completed') {
-          dispatch({ type: 'DELETE_RECORDING' });
-        }
-      } catch (deleteError) {
-        setActionError(deleteError instanceof Error ? deleteError.message : 'Unable to delete saved take.');
-        setIsStarting(false);
-        startInFlight.current = false;
-        return;
-      }
-    }
-    if (hasRetainedTake && options?.keepRetainedTake) {
+    if (hasRetainedTake) {
       void audio.stopPlayback().catch(() => undefined);
       if (recordingState === 'completed') {
         dispatch({ type: 'DELETE_RECORDING' });
@@ -1431,7 +1412,6 @@ function DropMicMainScreen() {
     audio,
     beginNewTake,
     clearCountdown,
-    deleteRetainedCompletedTake,
     dispatch,
     displayedPhase,
     recordingState,
@@ -1440,15 +1420,6 @@ function DropMicMainScreen() {
     retainedTakeHydrating,
     takeTwoBaselineRunId,
   ]);
-
-  const keepSavedTake = useCallback(() => {
-    setRetainedTakeStartPromptVisible(false);
-    void beginRecording({ keepRetainedTake: true });
-  }, [beginRecording]);
-
-  const deleteTakeAndStart = useCallback(() => {
-    void beginRecording({ replaceRetainedTake: true });
-  }, [beginRecording]);
 
   const chooseNewTopic = useCallback(() => {
     try {
@@ -1858,6 +1829,29 @@ function DropMicMainScreen() {
       <ActionButton disabled={quickReadStarting} label={quickReadStarting ? 'Starting Quick Read…' : 'Upload & get my Quick Read'} onPress={() => void startQuickReadFromCompletion()} />
     )
   ) : null;
+  const ctaDockContent = dockMode === 'cta' ? (
+    displayedPhase === 'topic_reveal' ? (
+      <ActionButton
+        accessibilityHint="Opens recording preparation for this prompt"
+        electricBorderAccent
+        flashAccent
+        label="Let’s Go!"
+        onPress={() => changePhase('duration_selection')}
+        reducedMotion={reducedMotion}
+        testID="prompt-continue"
+      />
+    ) : (
+      <ActionButton
+        accessibilityHint="Starts microphone preparation and the countdown"
+        disabled={isStarting}
+        electricBorderAccent
+        flashAccent
+        label={isStarting ? 'Preparing your Drop…' : 'Start'}
+        onPress={() => void beginRecording()}
+        reducedMotion={reducedMotion}
+      />
+    )
+  ) : null;
 
   if (displayedPhase === 'splash') {
     return (
@@ -1975,7 +1969,6 @@ function DropMicMainScreen() {
                     difficulty={activePackId ? topic.difficulty ?? null : null}
                     onExplorePacks={activeChallengeToken ? undefined : () => setIsSkillPacksStoreVisible(true)}
                     onComplete={ignoreSolariComplete}
-                    onContinue={() => changePhase('duration_selection')}
                     onNewDrop={chooseNewTopic}
                     onFreePrompt={activePackId ? chooseFreeTopic : undefined}
                     prompt={topic.prompt}
@@ -1993,7 +1986,6 @@ function DropMicMainScreen() {
                 {displayedPhase === 'duration_selection' && (
                   <DurationSelection
                     actionError={actionError ?? (recordingState === 'permission_denied' ? 'Microphone access is needed for your take.' : recordingError)}
-                    isStarting={isStarting}
                     locked={Boolean(takeTwoBaselineRunId) || Boolean(practiceFixCue)}
                     lockedNote={takeTwoBaselineRunId
                       ? 'TAKE TWO · SAME PROMPT AND CLOCK'
@@ -2001,14 +1993,10 @@ function DropMicMainScreen() {
                         ? 'PRACTICE THIS FIX · UNSCORED, SAME PROMPT'
                         : null}
                     practiceCue={practiceFixCue}
-                    onBegin={beginRecording}
                     onPermissionRetry={beginRecording}
                     onUpgrade={() => setIsPlusPaywallVisible(true)}
-                    onDeleteTakeAndStart={deleteTakeAndStart}
-                    onKeepSavedTake={keepSavedTake}
                     prompt={topic.prompt}
                     reducedMotion={reducedMotion}
-                    retainedTakePromptVisible={retainedTakeStartPromptVisible || hasRetainedTakeAvailable}
                     selectedDuration={selectedDurationSeconds}
                     plusEnabled={plusEnabled}
                     setDuration={(duration) => {
@@ -2239,6 +2227,7 @@ function DropMicMainScreen() {
       />
       {dockMode && (
         <MorphingDropDock
+          ctaContent={ctaDockContent}
           mode={dockMode}
           recordingContent={recordingDockContent}
           reducedMotionOverride={reducedMotion}
@@ -2276,7 +2265,6 @@ function TopicReveal({
   density,
   flowCard,
   onComplete,
-  onContinue,
   onExplorePacks,
   onFreePrompt,
   onNewDrop,
@@ -2289,7 +2277,6 @@ function TopicReveal({
   density: 'compact-landscape' | 'phone' | 'tablet';
   flowCard: ReactNode;
   onComplete: () => void;
-  onContinue: () => void;
   onExplorePacks?: () => void;
   onFreePrompt?: () => void;
   onNewDrop: () => void;
@@ -2317,36 +2304,28 @@ function TopicReveal({
         reducedMotion={reducedMotion}
         revealKey={revealKey}
       />
-      <ActionButton
-        accessibilityHint="Opens recording preparation for this prompt"
-        flashAccent
-        label="Let’s Go!"
-        large
-        onPress={onContinue}
-        reducedMotion={reducedMotion}
-        testID="prompt-continue"
-      />
       {onFreePrompt && <ActionButton label="Choose a free prompt" onPress={onFreePrompt} secondary />}
       {onExplorePacks && <ActionButton emphasizedLabel label="Explore Skill Packs" onPress={onExplorePacks} secondary />}
       {flowCard}
+      {/* The floating MorphingDropDock's "cta" content (the "Let's Go!"
+          button) renders as an absolutely-positioned sibling outside this
+          screen's scroll view (see the top-level return) — this spacer
+          reserves its footprint so the real last content always stays fully
+          clear of it. */}
+      <View style={{ height: DOCK_FOOTPRINT_HEIGHT }} />
     </View>
   );
 }
 
 function DurationSelection({
   actionError,
-  isStarting,
   locked,
   lockedNote = null,
   practiceCue = null,
-  onBegin,
-  onDeleteTakeAndStart,
-  onKeepSavedTake,
   onPermissionRetry,
   onUpgrade,
   prompt,
   reducedMotion,
-  retainedTakePromptVisible,
   selectedDuration,
   plusEnabled,
   setDuration,
@@ -2355,20 +2334,15 @@ function DurationSelection({
   supportCard,
 }: {
   actionError: string | null;
-  isStarting: boolean;
   locked: boolean;
   /** Overrides the default "TAKE TWO" locked-duration label; null hides it even when locked. */
   lockedNote?: string | null;
   /** Practice Fix only: the one supported improvement cue to practice this take. */
   practiceCue?: string | null;
-  onBegin: () => void;
-  onDeleteTakeAndStart: () => void;
-  onKeepSavedTake: () => void;
   onPermissionRetry: () => void;
   onUpgrade: () => void;
   prompt: string;
   reducedMotion: boolean;
-  retainedTakePromptVisible: boolean;
   selectedDuration: RecordingDuration;
   plusEnabled: boolean;
   setDuration: (duration: RecordingDuration) => void;
@@ -2376,8 +2350,6 @@ function DurationSelection({
   stackedDurations: boolean;
   supportCard: ReactNode;
 }) {
-  const replacementChoiceRequired = retainedTakePromptVisible;
-
   return (
     <View style={[styles.section, styles.durationSection]} testID="duration-selection">
       <Text accessibilityRole="header" style={styles.sectionTitle}>Today’s Drop</Text>
@@ -2395,44 +2367,12 @@ function DurationSelection({
           {showPermissionRetry && <ActionButton label="Try microphone permission again" onPress={onPermissionRetry} secondary />}
         </View>
       )}
-      {retainedTakePromptVisible && (
-        <View
-          accessibilityLabel="Saved take decision"
-          style={styles.retainedTakePrompt}
-          testID="retained-take-start-prompt">
-          <Text accessibilityRole="header" style={styles.retainedTakeTitle}>You have a saved take.</Text>
-          <Text style={styles.retainedTakeBody}>{practiceCue
-            ? 'Your Quick Read take stays saved while you practice this fix.'
-            : locked
-              ? 'Your first take stays saved while you record Take Two.'
-              : 'Keep it for later, or delete it before starting a new Drop.'}</Text>
-          <ActionButton
-            accessibilityHint="Keeps the saved recording recoverable and starts this new Drop"
-            label="Keep Saved Take and Start"
-            onPress={onKeepSavedTake}
-            secondary
-          />
-          {!locked && (
-            <ActionButton
-              accessibilityHint="Deletes the saved local recording before starting this new Drop"
-              label="Delete Take and Start"
-              onPress={onDeleteTakeAndStart}
-            />
-          )}
-        </View>
-      )}
-      {!replacementChoiceRequired && (
-        <ActionButton
-          accessibilityHint="Starts microphone preparation and the countdown"
-          disabled={isStarting}
-          flashAccent
-          label={isStarting ? 'Preparing your Drop…' : 'Let’s Go!'}
-          large
-          onPress={onBegin}
-          reducedMotion={reducedMotion}
-        />
-      )}
       {supportCard}
+      {/* The floating MorphingDropDock's "cta" content (the "Start" button)
+          renders as an absolutely-positioned sibling outside this screen's
+          scroll view (see the top-level return) — this spacer reserves its
+          footprint so the real last content always stays fully clear of it. */}
+      <View style={{ height: DOCK_FOOTPRINT_HEIGHT }} />
     </View>
   );
 }
@@ -2774,9 +2714,6 @@ const styles = StyleSheet.create({
   practiceCueText: { color: colors.ink, fontSize: 15, lineHeight: 21 },
   inlineNotice: { backgroundColor: colors.dangerSoft, borderRadius: radii.md, gap: spacing.md, padding: spacing.lg },
   inlineNoticeText: { color: colors.danger, fontSize: 14, lineHeight: 21 },
-  retainedTakePrompt: { backgroundColor: colors.surfaceMuted, borderRadius: radii.lg, gap: spacing.md, padding: spacing.lg },
-  retainedTakeTitle: { color: colors.inkStrong, ...typography.title },
-  retainedTakeBody: { color: colors.muted, fontSize: 15, lineHeight: 22 },
   retainedFileStack: { paddingTop: spacing.sm, position: 'relative' },
   retainedFileBack: { backgroundColor: colors.surfaceMuted, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, height: 74, left: spacing.md, position: 'absolute', right: spacing.md, top: 0, transform: [{ rotate: '-1.5deg' }] },
   retainedFileFront: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, gap: spacing.md, padding: spacing.lg },

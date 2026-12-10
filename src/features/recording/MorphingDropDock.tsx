@@ -6,26 +6,28 @@ import { useReducedMotion } from '@/features/first-use/use-reduced-motion';
 
 /**
  * A floating bottom dock that morphs its own width/corner-radius between a small
- * circular idle shape, a wide recording tray, and a full-width review bar — never
- * unmounting, so the eye never has to find a new control in a new place. Ported from
- * a Reanimated design to this codebase's own classic-`Animated` convention, same as
- * SolariTransitionOverlay.
+ * circular idle shape and a wide, full-width tray/bar used for recording, review,
+ * and a screen's single primary CTA — never unmounting, so the eye never has to
+ * find a new control in a new place. Ported from a Reanimated design to this
+ * codebase's own classic-`Animated` convention, same as SolariTransitionOverlay.
  *
  * This component owns ONLY the morph (width/radius) animation and the anchored
  * container — it renders no buttons, handlers, or metering of its own. Each mode's
  * actual content is supplied by the caller via `idleContent`/`recordingContent`/
- * `reviewContent`, so a real integration can place its own existing, already-tested
- * controls (and keep its own recording machine, metering, and handlers fully
- * authoritative) inside the morphing shape, rather than this component re-inventing
- * a simplified version of them.
+ * `reviewContent`/`ctaContent`, so a real integration can place its own existing,
+ * already-tested controls (and keep its own recording machine, metering, and
+ * handlers fully authoritative) inside the morphing shape, rather than this
+ * component re-inventing a simplified version of them.
  *
  * `DockMode` is a small, standalone presentational vocabulary — it is NOT
  * `RecordingState` from `recording-machine.ts`. A real integration maps
- * `'idle'`/`'recording'` from the existing derived first-use phase directly, and
- * `'review'` from the completion phase; see `dockModeForPhase` in the caller.
+ * `'idle'`/`'recording'` from the existing derived first-use phase directly,
+ * `'review'` from the completion phase, and `'cta'` from a screen whose one
+ * primary action is this dock's floating bottom button rather than an
+ * in-flow one; see `dockModeForPhase` in the caller.
  */
 
-export type DockMode = 'idle' | 'recording' | 'review';
+export type DockMode = 'idle' | 'recording' | 'review' | 'cta';
 
 const DOCK_MORPH_DURATION_MS = 280;
 const DOCK_IDLE_WIDTH = 72;
@@ -59,11 +61,12 @@ export type MorphingDropDockProps = {
   idleContent?: ReactNode;
   recordingContent?: ReactNode;
   reviewContent?: ReactNode;
+  ctaContent?: ReactNode;
   /** Pass the caller's own already-threaded `reducedMotion` value when it has one (every caller in this app does) — omit to self-derive. */
   reducedMotionOverride?: boolean;
 };
 
-export function MorphingDropDock({ mode, idleContent, recordingContent, reviewContent, reducedMotionOverride }: MorphingDropDockProps) {
+export function MorphingDropDock({ mode, idleContent, recordingContent, reviewContent, ctaContent, reducedMotionOverride }: MorphingDropDockProps) {
   const selfDerivedReducedMotion = useReducedMotion();
   const reducedMotion = reducedMotionOverride ?? selfDerivedReducedMotion;
   const { width: screenWidth } = useWindowDimensions();
@@ -87,6 +90,7 @@ export function MorphingDropDock({ mode, idleContent, recordingContent, reviewCo
         {mode === 'idle' && idleContent}
         {mode === 'recording' && recordingContent}
         {mode === 'review' && reviewContent}
+        {mode === 'cta' && ctaContent}
       </Animated.View>
     </View>
   );

@@ -4,6 +4,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTim
 
 import { ActionButtonFlashAccent } from './ActionButtonFlashAccent';
 import { ActionButtonRingAccent } from './ActionButtonRingAccent';
+import { ElectricBorder } from './ElectricBorder';
 import { flashPressScaleAt, FLASH_TOTAL_MS } from './action-button-accents';
 import { colors, minimumTouchTarget, radii, spacing, typography } from './theme';
 
@@ -18,6 +19,7 @@ export function ActionButton({
   accessibilityHint,
   compact = false,
   disabled = false,
+  electricBorderAccent = false,
   emphasizedBorder = false,
   emphasizedLabel = false,
   flashAccent = false,
@@ -33,6 +35,8 @@ export function ActionButton({
   accessibilityHint?: string;
   compact?: boolean;
   disabled?: boolean;
+  /** Traces a thin, jittery, multi-strand cyan glow around the whole button — a stronger, more electric-feeling accent than `neonRingAccent`'s single sweeping trace, for a screen's one primary action. */
+  electricBorderAccent?: boolean;
   emphasizedBorder?: boolean;
   /**
    * Bumps just the label's font size toward (but not all the way to) the
@@ -64,6 +68,7 @@ export function ActionButton({
 }) {
   const [size, setSize] = useState<{ height: number; width: number } | null>(null);
   const showRingAccent = SUPPORTS_SKIA_ACCENTS && !reducedMotion && !disabled && neonRingAccent && size !== null;
+  const showElectricBorderAccent = SUPPORTS_SKIA_ACCENTS && !reducedMotion && !disabled && electricBorderAccent && size !== null;
   const showFlashAccent = !reducedMotion && !disabled && flashAccent;
   const radius = large ? radii.lg : radii.md;
 
@@ -109,6 +114,9 @@ export function ActionButton({
         ]}>
         <Text maxFontSizeMultiplier={1.5} style={[styles.label, emphasizedLabel && styles.labelEmphasized, large && styles.labelLarge, secondary && styles.secondaryLabel, secondary && onDarkSurface && styles.secondaryLabelOnDark]}>{label}</Text>
         {showRingAccent && size && <ActionButtonRingAccent height={size.height} radius={radius} width={size.width} />}
+        {showElectricBorderAccent && size && (
+          <ElectricBorder borderRadius={radius} chaos={0.5} color={colors.electric} height={size.height} spread={0.6} strands={3} thickness={2.4} width={size.width} />
+        )}
         {showFlashAccent && <ActionButtonFlashAccent radius={radius} />}
       </Pressable>
     </Animated.View>

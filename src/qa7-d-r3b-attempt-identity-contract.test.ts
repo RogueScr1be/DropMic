@@ -20,7 +20,7 @@ describe('QA7-D-R3B consumed TakeIdentity contracts', () => {
   });
 
   it('rotates only a consumed identity at the recording-start boundary', () => {
-    const start = sliceBetween('const beginRecording = useCallback', 'const keepSavedTake');
+    const start = sliceBetween('const beginRecording = useCallback', 'const chooseNewTopic');
     expect(start).toContain('const preparedIdentity = prepareIdentityForRecording(takeIdentityLifecycleRef.current);');
     expect(start).toContain('if (preparedIdentity.rotated) {');
     expect(start).toContain('beginNewTake(takeTwoBaselineRunId, preparedIdentity.lifecycle.identity);');
@@ -57,7 +57,7 @@ describe('QA7-D-R3B consumed TakeIdentity contracts', () => {
 
   it('marks recovered identities consumed and keeps old recovery metadata out of fresh-start rotation', () => {
     const restore = sliceBetween('const showRetainedCompletedTake = useCallback', 'const clearCountdown');
-    const start = sliceBetween('const beginRecording = useCallback', 'const keepSavedTake');
+    const start = sliceBetween('const beginRecording = useCallback', 'const chooseNewTopic');
 
     expect(restore).toContain('createConsumedTakeIdentity(restoredIdentity)');
     expect(start).not.toContain('clearLocalCompletedTake()');
