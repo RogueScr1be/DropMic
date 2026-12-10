@@ -39,6 +39,7 @@ export function ElectricBorder({
   children,
   color,
   height,
+  outset = 0,
   reducedMotion = false,
   speed = 1,
   spread = 0.6,
@@ -53,6 +54,8 @@ export function ElectricBorder({
   color: string;
   /** Skips self-measuring via `children`'s layout — pass alongside `width` for use as a precise overlay. */
   height?: number;
+  /** How far outside the measured bounds the strands are traced, in px — so this reads as a halo outlining what it wraps rather than a stroke sitting on top of its edge. 0 traces exactly on the edge. */
+  outset?: number;
   reducedMotion?: boolean;
   speed?: number;
   spread?: number;
@@ -107,20 +110,26 @@ export function ElectricBorder({
     setMeasured((previous) => (previous && previous.height === h && previous.width === w ? previous : { height: h, width: w }));
   }
 
+  // Drawing at `outset` beyond the measured bounds, with the corner radius
+  // grown to match, is what makes this read as a halo outlining the button
+  // rather than a stroke sitting right on its edge.
+  const overlayStyle = outset > 0
+    ? { bottom: -outset, left: -outset, position: 'absolute' as const, right: -outset, top: -outset }
+    : StyleSheet.absoluteFill;
   const overlay = showAccent && size ? (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill} testID="electric-border-accent">
+    <View pointerEvents="none" style={overlayStyle} testID="electric-border-accent">
       <Canvas style={StyleSheet.absoluteFill}>
         <Group>
           {Array.from({ length: strandCount }, (_, index) => (
             <RoundedRect
               color={color}
-              height={size.height}
+              height={size.height + outset * 2}
               key={index}
               opacity={opacities[index]}
-              r={borderRadius}
+              r={borderRadius + outset}
               strokeWidth={strandWidths[index]}
               style="stroke"
-              width={size.width}
+              width={size.width + outset * 2}
               x={0}
               y={0}>
               <DashPathEffect intervals={[ELECTRIC_BORDER_DASH_LENGTH, ELECTRIC_BORDER_DASH_GAP]} phase={phases[index]} />

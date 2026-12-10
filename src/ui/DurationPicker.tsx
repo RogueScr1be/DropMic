@@ -69,7 +69,7 @@ export function DurationPicker({
             {locked && <Text style={styles.lockedLabel}>PLUS</Text>}
             {showRingAccent && size && <ActionButtonRingAccent height={size.height} radius={ringRadius} width={size.width} />}
             {showRingAccent && size && (
-              <ElectricBorder borderRadius={ringRadius} chaos={0.5} color={colors.electric} height={size.height} spread={0.5} strands={3} thickness={2} width={size.width} />
+              <ElectricBorder borderRadius={ringRadius} chaos={0.5} color={colors.flow} height={size.height} outset={5} spread={0.5} strands={3} thickness={2} width={size.width} />
             )}
           </Pressable>
         );

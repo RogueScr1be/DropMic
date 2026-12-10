@@ -35,7 +35,7 @@ export function ActionButton({
   accessibilityHint?: string;
   compact?: boolean;
   disabled?: boolean;
-  /** Traces a thin, jittery, multi-strand cyan glow around the whole button — a stronger, more electric-feeling accent than `neonRingAccent`'s single sweeping trace, for a screen's one primary action. */
+  /** Traces a thin, jittery, multi-strand orange (`colors.flow`) halo outside the whole button — a stronger, more electric-feeling accent than `neonRingAccent`'s single sweeping trace, for a screen's one primary action. */
   electricBorderAccent?: boolean;
   emphasizedBorder?: boolean;
   /**
@@ -115,7 +115,7 @@ export function ActionButton({
         <Text maxFontSizeMultiplier={1.5} style={[styles.label, emphasizedLabel && styles.labelEmphasized, large && styles.labelLarge, secondary && styles.secondaryLabel, secondary && onDarkSurface && styles.secondaryLabelOnDark]}>{label}</Text>
         {showRingAccent && size && <ActionButtonRingAccent height={size.height} radius={radius} width={size.width} />}
         {showElectricBorderAccent && size && (
-          <ElectricBorder borderRadius={radius} chaos={0.5} color={colors.electric} height={size.height} spread={0.6} strands={3} thickness={2.4} width={size.width} />
+          <ElectricBorder borderRadius={radius} chaos={0.5} color={colors.flow} height={size.height} outset={6} spread={0.6} strands={3} thickness={2.4} width={size.width} />
         )}
         {showFlashAccent && <ActionButtonFlashAccent radius={radius} />}
       </Pressable>

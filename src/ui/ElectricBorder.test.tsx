@@ -58,6 +58,22 @@ describe('ElectricBorder as a precise overlay (explicit width/height)', () => {
     act(() => { tree.unmount(); });
   });
 
+  it('traces exactly on the measured edge when outset is 0 (the default)', () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(React.createElement(ElectricBorder, { color: '#7DF9FF', height: 60, width: 320 })); });
+    const overlay = tree.root.findByProps({ testID: 'electric-border-accent' });
+    expect(overlay.props.style).toMatchObject({ bottom: 0, left: 0, right: 0, top: 0 });
+    act(() => { tree.unmount(); });
+  });
+
+  it('expands outward by `outset` so it reads as a halo outside the measured edge, not a stroke on top of it', () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(React.createElement(ElectricBorder, { color: '#7DF9FF', height: 60, outset: 6, width: 320 })); });
+    const overlay = tree.root.findByProps({ testID: 'electric-border-accent' });
+    expect(overlay.props.style).toMatchObject({ bottom: -6, left: -6, right: -6, top: -6 });
+    act(() => { tree.unmount(); });
+  });
+
   it('clamps an out-of-range strands count without throwing', () => {
     let tree!: ReturnType<typeof create>;
     expect(() => {

@@ -2232,6 +2232,7 @@ function DropMicMainScreen() {
           recordingContent={recordingDockContent}
           reducedMotionOverride={reducedMotion}
           reviewContent={reviewDockContent}
+          visible={!(dockMode === 'recording' && (recordingState === 'paused' || recordingState === 'cancelling'))}
         />
       )}
       </View>

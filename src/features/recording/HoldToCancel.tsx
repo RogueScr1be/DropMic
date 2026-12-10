@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors, radii, spacing } from '@/ui/theme';
+import { HoldToCancelLiquidFill } from './HoldToCancelLiquidFill';
+
+const SUPPORTS_SKIA_ACCENTS = Platform.OS !== 'web';
 
 export const HOLD_TO_CANCEL_MS = 1_500;
 
@@ -109,7 +112,10 @@ export function HoldToCancel({
         onResponderTerminate={releaseHold}
         style={[styles.holdButton, holding && styles.holdingButton, disabled && styles.disabled]}
         testID="hold-to-cancel">
-        {showFill && (
+        {showFill && SUPPORTS_SKIA_ACCENTS && (
+          <HoldToCancelLiquidFill progress={progress} testID="hold-to-cancel-progress" />
+        )}
+        {showFill && !SUPPORTS_SKIA_ACCENTS && (
           <View
             pointerEvents="none"
             style={[styles.fillTrack, { width: `${Math.round(progress * 100)}%` }]}
@@ -118,7 +124,8 @@ export function HoldToCancel({
             {/* A small brighter cap riding the fill's leading edge — the
                 "glowing fill growing left-to-right inside the pill" look,
                 in the app's own danger-red palette rather than the
-                reference's color. */}
+                reference's color. Web has no Skia in this app, so it keeps
+                this flat version instead of the liquid wave. */}
             <View style={styles.fillGlowCap} />
           </View>
         )}

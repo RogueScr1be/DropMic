@@ -64,14 +64,23 @@ export type MorphingDropDockProps = {
   ctaContent?: ReactNode;
   /** Pass the caller's own already-threaded `reducedMotion` value when it has one (every caller in this app does) — omit to self-derive. */
   reducedMotionOverride?: boolean;
+  /**
+   * Fades the whole dock out (and disables its touches) rather than just
+   * leaving its content slot empty inside a still-visible bar — for a moment
+   * like the paused-recording cluster, where the dock would otherwise sit
+   * there, visibly empty, partly obstructing the real inline controls above
+   * it. Defaults to true; fades back in when it becomes true again.
+   */
+  visible?: boolean;
 };
 
-export function MorphingDropDock({ mode, idleContent, recordingContent, reviewContent, ctaContent, reducedMotionOverride }: MorphingDropDockProps) {
+export function MorphingDropDock({ mode, idleContent, recordingContent, reviewContent, ctaContent, reducedMotionOverride, visible = true }: MorphingDropDockProps) {
   const selfDerivedReducedMotion = useReducedMotion();
   const reducedMotion = reducedMotionOverride ?? selfDerivedReducedMotion;
   const { width: screenWidth } = useWindowDimensions();
   const [dockWidth] = useState(() => new Animated.Value(dockWidthForMode(mode, screenWidth)));
   const [dockRadius] = useState(() => new Animated.Value(dockRadiusForMode(mode)));
+  const [dockOpacity] = useState(() => new Animated.Value(visible ? 1 : 0));
 
   useEffect(() => {
     const duration = reducedMotion ? 0 : DOCK_MORPH_DURATION_MS;
@@ -84,9 +93,14 @@ export function MorphingDropDock({ mode, idleContent, recordingContent, reviewCo
     // useNativeDriver: true — layout-affecting properties never support it.
   }, [dockWidth, dockRadius, mode, reducedMotion, screenWidth]);
 
+  useEffect(() => {
+    const duration = reducedMotion ? 0 : DOCK_MORPH_DURATION_MS;
+    Animated.timing(dockOpacity, { duration, easing: Easing.out(Easing.cubic), toValue: visible ? 1 : 0, useNativeDriver: true }).start();
+  }, [dockOpacity, reducedMotion, visible]);
+
   return (
     <View pointerEvents="box-none" style={styles.anchor}>
-      <Animated.View style={[styles.dock, { borderRadius: dockRadius, width: dockWidth }]}>
+      <Animated.View pointerEvents={visible ? 'auto' : 'none'} style={[styles.dock, { borderRadius: dockRadius, opacity: dockOpacity, width: dockWidth }]}>
         {mode === 'idle' && idleContent}
         {mode === 'recording' && recordingContent}
         {mode === 'review' && reviewContent}

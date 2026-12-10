@@ -17,7 +17,6 @@ export const colors = {
   danger: '#A73535',
   dangerSoft: '#F8D8D2',
   white: '#FFFFFF',
-  electric: '#7DF9FF',
   board: '#0B2235',
   boardChassis: '#060E1A',
   boardRail: '#49667B',
