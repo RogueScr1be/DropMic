@@ -106,6 +106,23 @@ describe('MorphingDropDock', () => {
     expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ duration: 0 }));
   });
 
+  it('is fully opaque and touchable by default', () => {
+    const timing = stubTiming();
+    render({ mode: 'idle' });
+    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 1 }));
+  });
+
+  it('fades out (and stops taking touches) when visible becomes false, and back in when it becomes true again', () => {
+    const timing = stubTiming();
+    const tree = render({ mode: 'recording', visible: true });
+
+    act(() => { tree.update(React.createElement(MorphingDropDock, { mode: 'recording', reducedMotionOverride: false, visible: false })); });
+    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 0 }));
+
+    act(() => { tree.update(React.createElement(MorphingDropDock, { mode: 'recording', reducedMotionOverride: false, visible: true })); });
+    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 1 }));
+  });
+
   it('defaults to the shared reduced-motion hook when no override is supplied', () => {
     // Rendered without reducedMotionOverride — falls back to useReducedMotion(),
     // which the jest-expo RN mock resolves to `false` by default, so this should

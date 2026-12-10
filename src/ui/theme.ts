@@ -18,6 +18,7 @@ export const colors = {
   dangerSoft: '#F8D8D2',
   white: '#FFFFFF',
   board: '#0B2235',
+  boardChassis: '#060E1A',
   boardRail: '#49667B',
   boardCell: '#FFF4DE',
   boardCellBorder: '#C9B99F',

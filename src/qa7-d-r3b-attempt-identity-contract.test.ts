@@ -20,7 +20,7 @@ describe('QA7-D-R3B consumed TakeIdentity contracts', () => {
   });
 
   it('rotates only a consumed identity at the recording-start boundary', () => {
-    const start = sliceBetween('const beginRecording = useCallback', 'const keepSavedTake');
+    const start = sliceBetween('const beginRecording = useCallback', 'const chooseNewTopic');
     expect(start).toContain('const preparedIdentity = prepareIdentityForRecording(takeIdentityLifecycleRef.current);');
     expect(start).toContain('if (preparedIdentity.rotated) {');
     expect(start).toContain('beginNewTake(takeTwoBaselineRunId, preparedIdentity.lifecycle.identity);');
@@ -33,7 +33,15 @@ describe('QA7-D-R3B consumed TakeIdentity contracts', () => {
     expect(appSource).toContain('beginNewTake(takeTwoBaselineRunId);');
     expect(appSource).toContain('beginNewTake(baselineRunId, nextTake.identity);');
     expect(appSource).toContain('beginNewTake();');
-    expect(appSource).toContain('beginNewTake(takeTwoBaselineRunId);\n      dispatch({ type: \'RETRY\' });');
+    // retryAttempt's beginNewTake(takeTwoBaselineRunId) rotates identity exactly
+    // once; Practice Fix duration restoration may sit between it and the RETRY
+    // dispatch, but must never call beginNewTake again or rotate a second time.
+    const retry = sliceBetween('const retryAttempt = useCallback', 'const deleteAttempt');
+    expect(retry).toContain('beginNewTake(takeTwoBaselineRunId);');
+    expect(retry).toContain("dispatch({ type: 'RETRY' });");
+    expect(retry.indexOf('beginNewTake(takeTwoBaselineRunId);')).toBeLessThan(retry.indexOf("dispatch({ type: 'RETRY' });"));
+    expect(retry.match(/beginNewTake\(/g)).toHaveLength(1);
+    expect(retry).not.toContain('prepareIdentityForRecording');
   });
 
   it('does not rotate on topic changes, persistence retry, or Quick Read retry', () => {
@@ -49,7 +57,7 @@ describe('QA7-D-R3B consumed TakeIdentity contracts', () => {
 
   it('marks recovered identities consumed and keeps old recovery metadata out of fresh-start rotation', () => {
     const restore = sliceBetween('const showRetainedCompletedTake = useCallback', 'const clearCountdown');
-    const start = sliceBetween('const beginRecording = useCallback', 'const keepSavedTake');
+    const start = sliceBetween('const beginRecording = useCallback', 'const chooseNewTopic');
 
     expect(restore).toContain('createConsumedTakeIdentity(restoredIdentity)');
     expect(start).not.toContain('clearLocalCompletedTake()');

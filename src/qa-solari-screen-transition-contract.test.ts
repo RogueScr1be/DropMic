@@ -37,12 +37,14 @@ describe('core screen-switch curtain contract', () => {
   });
 
   it('routes "Let\'s Go!" and the duration-selection Back button through changePhase, not a bare setPhase', () => {
-    expect(appSource).toContain("onContinue={() => changePhase('duration_selection')}");
+    // "Let's Go!" now lives in the floating dock's own cta content, not a
+    // TopicReveal prop — see ctaDockContent.
+    expect(appSource).toContain("onPress={() => changePhase('duration_selection')}");
     expect(appSource).toContain("onBack={displayedPhase === 'duration_selection' ? () => changePhase('topic_reveal') : undefined}");
   });
 
   it('never calls the raw setPhase directly from either of those two handlers', () => {
-    expect(appSource).not.toContain("onContinue={() => setPhase('duration_selection')}");
+    expect(appSource).not.toContain("onPress={() => setPhase('duration_selection')}");
     expect(appSource).not.toContain("onBack={displayedPhase === 'duration_selection' ? () => setPhase('topic_reveal') : undefined}");
   });
 

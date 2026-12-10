@@ -49,13 +49,15 @@ export function phaseForRecordingState(state: RecordingState): FirstUsePhase | n
  * Maps the already-derived display phase to a `MorphingDropDock` mode — reusing this
  * file's own `phaseForRecordingState`/`FirstUsePhase` derivation rather than deriving
  * dock state independently. `null` means the dock isn't shown on that phase at all
- * (age gate, topic reveal, duration selection, countdown, Welcome, interrupted,
- * error): those screens either have their own full-screen flow or aren't part of
- * the recording→review progression the dock represents. Duration selection already
- * has its own full-width "Let's Go!" button for the same action, so the floating
- * circular trigger there was pure duplication — `DockMode`'s `'idle'` value is
- * unreachable from here now, but stays on the type for MorphingDropDock's own
- * general-purpose contract (and its own tests covering all three modes).
+ * (age gate, countdown, Welcome, interrupted, error): those screens either have
+ * their own full-screen flow or aren't part of the recording→review→CTA
+ * progression the dock represents. Topic reveal and duration selection each have
+ * exactly one primary action (Continue/Start) and now use the dock's `'cta'` mode
+ * for it as a fixed floating bottom button, so the rest of each screen's content
+ * can scroll underneath it rather than that button taking up in-flow space —
+ * `DockMode`'s `'idle'` value is still unreachable from here (no screen wants the
+ * small circular shape), but stays on the type for MorphingDropDock's own
+ * general-purpose contract (and its own tests covering all modes).
  */
 export function dockModeForPhase(phase: FirstUsePhase | 'interrupted' | 'error'): DockMode | null {
   if (phase === 'recording') {
@@ -63,6 +65,9 @@ export function dockModeForPhase(phase: FirstUsePhase | 'interrupted' | 'error')
   }
   if (phase === 'completion') {
     return 'review';
+  }
+  if (phase === 'topic_reveal' || phase === 'duration_selection') {
+    return 'cta';
   }
   return null;
 }

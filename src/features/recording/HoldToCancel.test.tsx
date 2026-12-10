@@ -1,4 +1,4 @@
-import { StyleSheet, Text } from 'react-native';
+import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -212,6 +212,6 @@ describe('HoldToCancel', () => {
     });
 
     const fill = tree!.root.findByProps({ testID: 'hold-to-cancel-progress' });
-    expect(StyleSheet.flatten(fill.props.style).width).toBe('50%');
+    expect(fill.props.progress).toBeCloseTo(0.5, 2);
   });
 });

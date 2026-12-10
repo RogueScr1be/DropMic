@@ -5,7 +5,8 @@ import { jest } from '@jest/globals';
 /**
  * A minimal Jest test double for `@shopify/react-native-skia`, covering only
  * the surface this app's own Skia components actually use
- * (SolariTransitionOverlay, ActionButtonRingAccent, ActionButtonHighlightAccent).
+ * (SolariTransitionOverlay, ActionButtonRingAccent, ActionButtonHighlightAccent,
+ * ElectricBorder).
  * Skia's own official `jestSetup.js` needs a `global.CanvasKit` + custom test
  * environment wired up to exercise its real mock renderer — far more than
  * these components' tests need, since they're testing each component's own
@@ -60,6 +61,10 @@ export function BlurMask() {
 
 export function Mask({ children }: { children?: React.ReactNode }) {
   return <View>{children}</View>;
+}
+
+export function DashPathEffect() {
+  return <View />;
 }
 
 export function Text() {

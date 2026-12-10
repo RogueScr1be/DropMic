@@ -3,6 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } f
 
 import { RECORDING_DURATIONS, type RecordingDuration } from '@/features/recording/recording-machine';
 import { ActionButtonRingAccent } from './ActionButtonRingAccent';
+import { ElectricBorder } from './ElectricBorder';
 import { colors, minimumTouchTarget, radii, spacing, typography } from './theme';
 
 // Same gating ActionButton's own neon ring accent uses — see its comment.
@@ -67,6 +68,9 @@ export function DurationPicker({
             <Text maxFontSizeMultiplier={1.35} style={[styles.unit, large && styles.unitLarge, isSelected && styles.selectedUnit]}>seconds</Text>
             {locked && <Text style={styles.lockedLabel}>PLUS</Text>}
             {showRingAccent && size && <ActionButtonRingAccent height={size.height} radius={ringRadius} width={size.width} />}
+            {showRingAccent && size && (
+              <ElectricBorder borderRadius={ringRadius} chaos={0.5} color={colors.flow} height={size.height} outset={5} spread={0.5} strands={3} thickness={2} width={size.width} />
+            )}
           </Pressable>
         );
       })}

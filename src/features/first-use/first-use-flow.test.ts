@@ -37,17 +37,17 @@ describe('first-use flow', () => {
     expect(firstScreenAfterSplash(true, false)).toBe('welcome');
   });
 
-  it('maps the dock to recording/review only on the phases the dock actually represents', () => {
+  it('maps the dock to recording/review/cta only on the phases the dock actually represents', () => {
     expect(dockModeForPhase('recording')).toBe('recording');
     expect(dockModeForPhase('completion')).toBe('review');
+    expect(dockModeForPhase('topic_reveal')).toBe('cta');
+    expect(dockModeForPhase('duration_selection')).toBe('cta');
   });
 
-  it('hides the dock on every other phase, including duration selection (it has its own full-width "Let\'s Go!" button instead)', () => {
+  it('hides the dock on every other phase', () => {
     expect(dockModeForPhase('splash')).toBeNull();
     expect(dockModeForPhase('welcome')).toBeNull();
     expect(dockModeForPhase('age_gate')).toBeNull();
-    expect(dockModeForPhase('topic_reveal')).toBeNull();
-    expect(dockModeForPhase('duration_selection')).toBeNull();
     expect(dockModeForPhase('countdown')).toBeNull();
     expect(dockModeForPhase('interrupted')).toBeNull();
     expect(dockModeForPhase('error')).toBeNull();
