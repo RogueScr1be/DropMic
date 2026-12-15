@@ -275,6 +275,10 @@ export function QuickReadFlow({
     setManualRetryUsed(false);
     setManualRetryAvailable(false);
     setRetryStatusUnknown(false);
+    // run() resets these two at its own start, but close() never did, leaving
+    // a failed run's stage/didFail stale under the now-'consent' step.
+    setStage('preparing');
+    setDidFail(false);
     setPlusEligible(false);
     setPlusEligibilityResolved(false);
     // `scoreExpandProgress` itself isn't set directly here — the effect

@@ -111,8 +111,13 @@ function friendlyError(code: string | undefined) {
       return 'This take did not answer the prompt clearly enough for an overall score. Your saved take is still available.';
     case 'retry_not_available':
       return 'This Quick Read is no longer eligible for retry. Your saved Drop is still available.';
+    // Named separately so the paused-safely screen says why it stopped. Both
+    // are the analysis service's own failures, not this device's connection,
+    // so neither claims the speaker is offline.
     case 'provider_timeout':
+      return 'The analysis timed out. Your recording will be deleted automatically.';
     case 'provider_transport':
+      return 'The analysis lost its connection. Your recording will be deleted automatically.';
     case 'transcription_provider_transient':
     case 'feedback_provider_transient':
       return "Quick Read couldn't finish. Your recording will be deleted automatically.";
