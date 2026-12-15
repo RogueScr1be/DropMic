@@ -95,7 +95,12 @@ export function MorphingDropDock({ mode, idleContent, recordingContent, reviewCo
 
   useEffect(() => {
     const duration = reducedMotion ? 0 : DOCK_MORPH_DURATION_MS;
-    Animated.timing(dockOpacity, { duration, easing: Easing.out(Easing.cubic), toValue: visible ? 1 : 0, useNativeDriver: true }).start();
+    // Must stay JS-driven (useNativeDriver: false): this value animates on
+    // the same Animated.View as dockWidth/dockRadius, which can't use the
+    // native driver (layout properties never support it) — mixing drivers
+    // on one node crashes with "Attempting to run JS driven animation on
+    // animated node that has been moved to 'native'".
+    Animated.timing(dockOpacity, { duration, easing: Easing.out(Easing.cubic), toValue: visible ? 1 : 0, useNativeDriver: false }).start();
   }, [dockOpacity, reducedMotion, visible]);
 
   return (
