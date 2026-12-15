@@ -1992,7 +1992,7 @@ function DropMicMainScreen() {
 
           {displayedPhase !== 'age_gate' && (
             <View style={[styles.experienceGrid, showSideFlow && layout.useTwoColumns && displayedPhase !== 'topic_reveal' && styles.experienceGridWide]}>
-              <View style={styles.primaryColumn} testID="primary-region">
+              <View style={[styles.primaryColumn, layout.isTablet && styles.tabletColumn]} testID="primary-region">
                 {recoveryPresentation === 'auth-recovery' && displayedPhase !== 'completion' && (
                   <View style={styles.recoveryBanner}>
                     <Text style={styles.recoveryBannerText}>You have a completed local take ready to claim.</Text>
@@ -2360,7 +2360,7 @@ function TopicReveal({
             </Pressable>
           </View>
           <SolariBoard
-            density={density}
+            density={density === 'tablet' ? 'phone' : density}
             onComplete={onComplete}
             prompt={prompt}
             reducedMotion={reducedMotion}
@@ -2379,7 +2379,7 @@ function TopicReveal({
             secondary
           />
           <SolariBoard
-            density={density}
+            density={density === 'tablet' ? 'phone' : density}
             onComplete={onComplete}
             prompt={prompt}
             reducedMotion={reducedMotion}
@@ -2881,6 +2881,8 @@ const styles = StyleSheet.create({
   experienceGrid: { gap: spacing.xxl },
   experienceGridWide: { alignItems: 'flex-start', flexDirection: 'row', gap: spacing.xxxl },
   primaryColumn: { flex: 1, gap: spacing.xxl, minWidth: 0 },
+  // On iPad the main column is a centered, phone-proportioned strip rather than a stretched canvas.
+  tabletColumn: { alignSelf: 'center', maxWidth: 560, width: '100%' },
   flowColumn: { flexShrink: 0, width: 340 },
   flowColumnStacked: { width: '100%' },
   flowStack: { gap: spacing.md, width: '100%' },

@@ -44,6 +44,8 @@ describe('dockWidthForMode / dockRadiusForMode', () => {
     expect(dockWidthForMode('idle', 390)).toBe(72);
     expect(dockWidthForMode('recording', 390)).toBe(390 - 32);
     expect(dockWidthForMode('review', 390)).toBe(390 - 32);
+    expect(dockWidthForMode('cta', 1024)).toBe(560);
+    expect(dockWidthForMode('recording', 820)).toBe(560);
   });
 
   it('is a pill radius in idle, a softer rounded-rect radius otherwise', () => {

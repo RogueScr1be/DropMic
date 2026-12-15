@@ -36,6 +36,8 @@ const DOCK_EXPANDED_RADIUS = 24;
 const DOCK_HEIGHT = 72;
 const DOCK_HORIZONTAL_MARGIN = 16;
 const DOCK_BOTTOM_OFFSET = 28;
+/** On a tablet the dock stays a thumb-sized bar, matching the centered main column, instead of stretching edge to edge. */
+export const DOCK_MAX_WIDTH = 560;
 
 /**
  * Total vertical space, measured up from the screen's bottom edge, the
@@ -49,7 +51,7 @@ export const DOCK_FOOTPRINT_HEIGHT = DOCK_HEIGHT + DOCK_BOTTOM_OFFSET;
 
 /** The dock's target width for a given mode and screen width — a pure function so the morph math is testable without rendering. */
 export function dockWidthForMode(mode: DockMode, screenWidth: number): number {
-  return mode === 'idle' ? DOCK_IDLE_WIDTH : screenWidth - DOCK_HORIZONTAL_MARGIN * 2;
+  return mode === 'idle' ? DOCK_IDLE_WIDTH : Math.min(DOCK_MAX_WIDTH, screenWidth - DOCK_HORIZONTAL_MARGIN * 2);
 }
 
 export function dockRadiusForMode(mode: DockMode): number {
