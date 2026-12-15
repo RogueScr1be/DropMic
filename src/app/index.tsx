@@ -1,5 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { SymbolView } from 'expo-symbols';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 
 import { SignupFlow } from '@/features/auth/SignupFlow';
@@ -92,7 +94,11 @@ import { createPracticeFixTake, PRACTICE_FIX_DURATION_SECONDS } from '@/features
 import { createTakeTwoTake } from '@/features/quick-read/take-two-journey';
 import { useLocalAudioRecorder } from '@/features/recording/use-local-audio-recorder';
 import { HoldToCancel } from '@/features/recording/HoldToCancel';
-import { RecordingIndicator } from '@/features/recording/RecordingIndicator';
+import { RecordingIndicator, normalizeMeteringLevel } from '@/features/recording/RecordingIndicator';
+import { StageWaveform } from '@/features/recording/StageWaveform';
+import { PostRecordWaveformPlayer } from '@/features/recording/PostRecordWaveformPlayer';
+import { downsampleLevels } from '@/features/recording/take-waveform';
+import { USE_AUTH_HANDOFF_V2, USE_STAGE_MODE_V2 } from '@/config/feature-flags';
 import { DOCK_FOOTPRINT_HEIGHT, MorphingDropDock } from '@/features/recording/MorphingDropDock';
 import {
   clearLocalCompletedTake,
@@ -126,7 +132,7 @@ import { AppShell } from '@/ui/AppShell';
 import { DurationPicker } from '@/ui/DurationPicker';
 import { PromptCard } from '@/ui/PromptCard';
 import { StudioDigitTimer } from '@/ui/StudioDigitTimer';
-import { colors, radii, spacing, typography } from '@/ui/theme';
+import { colors, radii, shadows, spacing, typography } from '@/ui/theme';
 import { shareDropCard } from '@/features/share/share-service';
 
 type ExperiencePhase = FirstUsePhase | 'interrupted' | 'error';
@@ -147,6 +153,9 @@ export default function AudioProofScreen() {
   }
   return <DropMicMainScreen />;
 }
+
+/** The last seconds of a take, when Stage Mode's timer shifts to the live accent as a pacing cue. */
+const STAGE_PACING_CUE_MS = 5000;
 
 function DropMicMainScreen() {
   const audio = useLocalAudioRecorder(useIsFocused());
@@ -368,6 +377,28 @@ function DropMicMainScreen() {
       topicId: topic.id,
     };
   }, [completedAtMs, elapsedMs, recordingState, selectedDurationSeconds, takeIdentity.clientAttemptId, topic.id]);
+
+  // Real metering levels heard while this take recorded, kept only on this
+  // device and only in memory, to draw the post-record player's waveform.
+  const takeLevelsRef = useRef<number[]>([]);
+  const [takeWaveform, setTakeWaveform] = useState<{ bars: number[]; takeId: string } | null>(null);
+  useEffect(() => {
+    if (recordingState === 'countdown') {
+      takeLevelsRef.current = [];
+    } else if (recordingState === 'recording' && audio.displayMetering !== null) {
+      takeLevelsRef.current.push(normalizeMeteringLevel(audio.displayMetering) ?? 0);
+    }
+  }, [audio.displayMetering, recordingState]);
+  useEffect(() => {
+    if (recordingState !== 'completed') {
+      return;
+    }
+    const bars = downsampleLevels(takeLevelsRef.current);
+    takeLevelsRef.current = [];
+    if (bars.length > 0) {
+      setTakeWaveform({ bars, takeId: takeIdentity.clientAttemptId });
+    }
+  }, [recordingState, takeIdentity.clientAttemptId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1645,7 +1676,16 @@ function DropMicMainScreen() {
         claimedAttemptId: claim.serverAttemptId,
         claimedOwnerId: claim.ownerId,
         sessionOwnerId: session?.user && !session.user.is_anonymous ? session.user.id : null,
-      }) || claim.clientAttemptId !== intent?.clientAttemptId) return;
+      }) || claim.clientAttemptId !== intent?.clientAttemptId) {
+        // Fail closed: the approved intent no longer matches this exact take, so
+        // nothing uploads — but never leave the sign-up sheet parked on its
+        // "Starting your Quick Read…" state. Hand back to the saved Drop, where
+        // the explicit upload action is still available.
+        setPostAuthUploadConsent(false);
+        setIsAuthFlowVisible(false);
+        setActionError('Your account is ready. Tap Get My Quick Read to upload this Drop.');
+        return;
+      }
       await clearPendingQuickReadIntent();
       if (generation !== authIntentGenerationRef.current || takeIdentityLifecycleRef.current.identity.clientAttemptId !== claim.clientAttemptId) return;
       setServerAttemptBinding({ clientAttemptId: claim.clientAttemptId, serverAttemptId: claim.serverAttemptId });
@@ -1826,7 +1866,7 @@ function DropMicMainScreen() {
     practiceFixCue ? (
       <ActionButton label="Done — this practice take isn't scored" onPress={() => void closeCompletedTake()} secondary />
     ) : (
-      <ActionButton disabled={quickReadStarting} label={quickReadStarting ? 'Starting Quick Read…' : 'Upload & get my Quick Read'} onPress={() => void startQuickReadFromCompletion()} />
+      <ActionButton disabled={quickReadStarting} label={quickReadStarting ? 'Starting Quick Read…' : 'Get My Quick Read'} onPress={() => void startQuickReadFromCompletion()} />
     )
   ) : null;
   const ctaDockContent = dockMode === 'cta' ? (
@@ -1905,7 +1945,7 @@ function DropMicMainScreen() {
     <>
       <View collapsable={false} ref={screenSnapshotRootRef} style={styles.screenSnapshotRoot}>
       <AppShell
-        header={displayedPhase === 'completion' ? null : (
+        header={displayedPhase === 'completion' || (USE_STAGE_MODE_V2 && (displayedPhase === 'recording' || displayedPhase === 'countdown')) ? null : (
           <AppHeader
             onBack={displayedPhase === 'duration_selection' ? () => changePhase('topic_reveal') : undefined}
             onSettings={() => {
@@ -1965,6 +2005,7 @@ function DropMicMainScreen() {
                 {displayedPhase === 'topic_reveal' && (
                   <TopicReveal
                     density={layout.solariDensity}
+                    durationSeconds={selectedDurationSeconds}
                     activePackTitle={activePackId ? SKILL_PACKS.find((pack) => pack.id === activePackId)?.title ?? null : null}
                     difficulty={activePackId ? topic.difficulty ?? null : null}
                     onExplorePacks={activeChallengeToken ? undefined : () => setIsSkillPacksStoreVisible(true)}
@@ -1976,7 +2017,10 @@ function DropMicMainScreen() {
                     revealKey={revealKey}
                     flowCard={(
                       <View style={styles.flowStack} testID="flow-region">
-                        <MicFlowCard loading={micFlowSnapshotLoading} reducedMotion={reducedMotion} snapshot={micFlowSnapshot} />
+                        {/* Home shows Flow only once a server-confirmed snapshot exists —
+                            never a "pending"/"unavailable" placeholder, and never a
+                            fabricated "Day 0" from a loading or error fallback. */}
+                        {micFlowSnapshot && <MicFlowCard loading={false} reducedMotion={reducedMotion} snapshot={micFlowSnapshot} />}
                         {retainedTakeCard}
                       </View>
                     )}
@@ -2006,12 +2050,11 @@ function DropMicMainScreen() {
                     }}
                     showPermissionRetry={recordingState === 'permission_denied' || Boolean(recordingError)}
                     stackedDurations={layout.stackControls}
-                    supportCard={(
+                    supportCard={retainedTakeCard ? (
                       <View style={styles.flowStack} testID="flow-region">
-                        <MicFlowCard loading={micFlowSnapshotLoading} reducedMotion={reducedMotion} snapshot={micFlowSnapshot} />
                         {retainedTakeCard}
                       </View>
-                    )}
+                    ) : null}
                   />
                 )}
 
@@ -2089,6 +2132,9 @@ function DropMicMainScreen() {
             )}
             headline={COMPLETION_HEADLINES[0]}
             isPlaybackPlaying={audio.isPlaybackPlaying}
+            playbackDurationSeconds={audio.playbackDurationSeconds || (currentAttempt?.completedDurationSeconds ?? 0)}
+            playbackPositionSeconds={audio.playbackPositionSeconds}
+            waveformBars={takeWaveform?.takeId === takeIdentity.clientAttemptId ? takeWaveform.bars : null}
             micFlowSavePromptVisible={micFlowSavePromptVisible}
             micFlowStatus={micFlowStatus}
             onMicFlowSaveDecision={(useSave) => void submitMicFlowCompletion(useSave)}
@@ -2113,11 +2159,11 @@ function DropMicMainScreen() {
                 )}
               </View>
 
-              {showSideFlow && displayedPhase !== 'topic_reveal' && displayedPhase !== 'recording' && displayedPhase !== 'countdown' && displayedPhase !== 'completion' && (
+              {showSideFlow && micFlowSnapshot && displayedPhase !== 'topic_reveal' && displayedPhase !== 'duration_selection' && displayedPhase !== 'recording' && displayedPhase !== 'countdown' && displayedPhase !== 'completion' && (
                 <View
                   style={[styles.flowColumn, !layout.useTwoColumns && styles.flowColumnStacked]}
                   testID="flow-region">
-                  <MicFlowCard loading={micFlowSnapshotLoading} reducedMotion={reducedMotion} snapshot={micFlowSnapshot} />
+                  <MicFlowCard loading={false} reducedMotion={reducedMotion} snapshot={micFlowSnapshot} />
                 </View>
               )}
             </View>
@@ -2147,16 +2193,6 @@ function DropMicMainScreen() {
           setPostAuthUploadConsent(false);
           setIsAuthFlowVisible(false);
           void refreshRecoveryAttempt();
-        }}
-        onSignedOut={() => {
-          authIntentGenerationRef.current += 1;
-          void clearPendingQuickReadIntent();
-          setPostAuthUploadConsent(false);
-          handleMicFlowAuthTransition(null);
-          setMicFlowSnapshotLoading(false);
-          setMicFlowSavePromptVisible(false);
-          setMicFlowStatus('unprotected');
-          setActionError('Signed out. Your local recording remains on this device.');
         }}
         visible={isAuthFlowVisible}
       />
@@ -2264,6 +2300,7 @@ function TopicReveal({
   activePackTitle,
   difficulty,
   density,
+  durationSeconds,
   flowCard,
   onComplete,
   onExplorePacks,
@@ -2276,6 +2313,7 @@ function TopicReveal({
   activePackTitle: string | null;
   difficulty: number | null;
   density: 'compact-landscape' | 'phone' | 'tablet';
+  durationSeconds: number;
   flowCard: ReactNode;
   onComplete: () => void;
   onExplorePacks?: () => void;
@@ -2289,24 +2327,66 @@ function TopicReveal({
     <View style={styles.section} testID="topic-reveal">
       <Text accessibilityRole="header" maxFontSizeMultiplier={1.5} style={styles.heroTitle}>Today’s Drop</Text>
       {activePackTitle && <Text accessibilityRole="text" style={styles.packPracticeLabel}>{activePackTitle}{difficulty ? ` · Level ${difficulty}` : ''}</Text>}
-      <ActionButton
-        accessibilityHint="Shows a different local prompt"
-        label="New Drop!"
-        neonRingAccent
-        onPress={onNewDrop}
-        reducedMotion={reducedMotion}
-        emphasizedBorder
-        secondary
-      />
-      <SolariBoard
-        density={density}
-        onComplete={onComplete}
-        prompt={prompt}
-        reducedMotion={reducedMotion}
-        revealKey={revealKey}
-      />
+      {USE_STAGE_MODE_V2 ? (
+        <View style={styles.boardHousing}>
+          <View style={styles.boardBezelBar}>
+            <Text maxFontSizeMultiplier={1.3} style={styles.boardBezelLabel}>TODAY’S DROP · {durationSeconds}S</Text>
+            <Pressable
+              accessibilityHint="Shows a different local prompt"
+              accessibilityLabel="New Drop!"
+              accessibilityRole="button"
+              onPress={onNewDrop}
+              style={({ pressed }) => [styles.newDropPill, pressed && styles.newDropPillPressed]}
+              testID="new-drop-pill">
+              <Text maxFontSizeMultiplier={1.3} style={styles.newDropPillText}>↻ New Drop</Text>
+            </Pressable>
+          </View>
+          <SolariBoard
+            density={density}
+            onComplete={onComplete}
+            prompt={prompt}
+            reducedMotion={reducedMotion}
+            revealKey={revealKey}
+          />
+        </View>
+      ) : (
+        <>
+          <ActionButton
+            accessibilityHint="Shows a different local prompt"
+            label="New Drop!"
+            neonRingAccent
+            onPress={onNewDrop}
+            reducedMotion={reducedMotion}
+            emphasizedBorder
+            secondary
+          />
+          <SolariBoard
+            density={density}
+            onComplete={onComplete}
+            prompt={prompt}
+            reducedMotion={reducedMotion}
+            revealKey={revealKey}
+          />
+        </>
+      )}
       {onFreePrompt && <ActionButton label="Choose a free prompt" onPress={onFreePrompt} secondary />}
-      {onExplorePacks && <ActionButton emphasizedLabel label="Explore Skill Packs" onPress={onExplorePacks} secondary />}
+      {onExplorePacks && (USE_STAGE_MODE_V2 ? (
+        <Pressable
+          accessibilityLabel="Explore Skill Packs"
+          accessibilityRole="button"
+          onPress={onExplorePacks}
+          style={({ pressed }) => [styles.packsCard, pressed && styles.packsCardPressed]}
+          testID="skill-packs-card">
+          <View style={styles.packsAccent} />
+          <View style={styles.packsCopy}>
+            <Text maxFontSizeMultiplier={1.4} style={styles.packsTitle}>Skill Packs</Text>
+            <Text maxFontSizeMultiplier={1.4} style={styles.packsSubtitle}>Interviews, pitches & toasts</Text>
+          </View>
+          <Text style={styles.packsChevron}>›</Text>
+        </Pressable>
+      ) : (
+        <ActionButton emphasizedLabel label="Explore Skill Packs" onPress={onExplorePacks} secondary />
+      ))}
       {flowCard}
       {/* The floating MorphingDropDock's "cta" content (the "Let's Go!"
           button) renders as an absolutely-positioned sibling outside this
@@ -2456,6 +2536,55 @@ function RecordingView({
   remainingMs: number;
 }) {
   const indicatorPhase = isPaused ? 'paused' : isCompleting ? 'completing' : 'recording';
+  const finalSeconds = remainingMs <= STAGE_PACING_CUE_MS && !isPaused && !isCompleting;
+  useEffect(() => {
+    if (USE_STAGE_MODE_V2 && finalSeconds) {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    }
+  }, [finalSeconds]);
+
+  if (USE_STAGE_MODE_V2) {
+    return (
+      <View style={styles.stageSection}>
+        <View style={styles.onAirPill}>
+          <View style={[styles.onAirDot, isPaused && styles.onAirDotPaused]} />
+          <Text style={styles.onAirText}>{isPaused ? 'PAUSED' : 'ON AIR'}</Text>
+        </View>
+        <Text accessibilityRole="text" style={styles.stagePrompt}>{prompt}</Text>
+        <StudioDigitTimer
+          color={finalSeconds ? colors.live : colors.inkStrong}
+          fontSize={78}
+          fontWeight="700"
+          reducedMotion={reducedMotion}
+          showReflection={false}
+          value={formatSpeakingTime(remainingMs)}
+        />
+        <StageWaveform live={indicatorPhase === 'recording' && !reducedMotion} meteringDb={meteringDb} />
+        {isPaused && (
+          <View
+            accessibilityLabel="Paused recording controls"
+            style={[styles.actionStack, styles.pausedControlColumn]}
+            testID="paused-control-column">
+            <ActionButton
+              accessibilityHint="Continues recording into the same local audio file"
+              disabled={cleanupPending}
+              label="Resume"
+              large
+              onPress={onResume}
+            />
+            <HoldToCancel
+              disabled={cleanupPending}
+              onCancel={onCancel}
+              onHoldRelease={onHoldRelease}
+              onHoldStart={onHoldStart}
+              reducedMotion={reducedMotion}
+            />
+          </View>
+        )}
+      </View>
+    );
+  }
+
   return (
     <View style={styles.centerSection}>
       <RecordingIndicator meteringDb={meteringDb} phase={indicatorPhase} reducedMotion={reducedMotion} />
@@ -2528,6 +2657,9 @@ function CompletionView({
   flowCard,
   headline,
   isPlaybackPlaying,
+  playbackDurationSeconds,
+  playbackPositionSeconds,
+  waveformBars,
   micFlowSavePromptVisible,
   micFlowStatus,
   onMicFlowSaveDecision,
@@ -2547,6 +2679,9 @@ function CompletionView({
   flowCard: ReactNode;
   headline: string;
   isPlaybackPlaying: boolean;
+  playbackDurationSeconds: number;
+  playbackPositionSeconds: number;
+  waveformBars: readonly number[] | null;
   micFlowSavePromptVisible: boolean;
   micFlowStatus: 'idle' | 'pending' | 'protected' | 'unprotected' | 'save_decision_required';
   onMicFlowSaveDecision: (useSave: boolean) => void;
@@ -2569,7 +2704,17 @@ function CompletionView({
     <>
       <View style={styles.section}>
         <View style={styles.completionHeaderRow}>
-          <View />
+          {USE_AUTH_HANDOFF_V2 ? (
+            <Pressable
+              accessibilityHint="Asks before deleting this recording"
+              accessibilityLabel="Delete this Drop"
+              accessibilityRole="button"
+              onPress={() => setDeleteConfirmationVisible(true)}
+              style={styles.completionCloseButton}
+              testID="delete-drop-icon">
+              <SymbolView fallback={<Text style={styles.deleteIconFallback}>Delete</Text>} name="trash" size={20} tintColor={colors.muted} />
+            </Pressable>
+          ) : <View />}
           <Pressable
             accessibilityHint="Returns to Today’s Drop and keeps this recording for later."
             accessibilityLabel="Close completed take"
@@ -2590,12 +2735,27 @@ function CompletionView({
               MorphingDropDock's review content (rendered once, near the top-level
               return), so it stays anchored in the same place idle/recording used. */}
           <ChallengeShareAction eligible={shareChallengeEligible} mode={shareChallengeMode} onError={onShareError} onShare={onShare} />
-          <ActionButton label={isPlaybackPlaying ? 'Pause' : 'Play Drop'} onPress={isPlaybackPlaying ? onPause : onPlay} secondary />
+          {USE_AUTH_HANDOFF_V2 ? (
+            <PostRecordWaveformPlayer
+              bars={waveformBars}
+              durationSeconds={playbackDurationSeconds}
+              isPlaying={isPlaybackPlaying}
+              onPause={onPause}
+              onPlay={onPlay}
+              positionSeconds={playbackPositionSeconds}
+            />
+          ) : (
+            <ActionButton label={isPlaybackPlaying ? 'Pause' : 'Play Drop'} onPress={isPlaybackPlaying ? onPause : onPlay} secondary />
+          )}
           {!deleteConfirmationVisible ? (
-            <View style={styles.secondaryRow}>
-              <ActionButton compact label="Retry Drop" onPress={onRetry} secondary />
-              <ActionButton compact label="Delete Drop" onPress={() => setDeleteConfirmationVisible(true)} secondary />
-            </View>
+            USE_AUTH_HANDOFF_V2 ? (
+              <ActionButton label="Retry Drop" onPress={onRetry} secondary />
+            ) : (
+              <View style={styles.secondaryRow}>
+                <ActionButton compact label="Retry Drop" onPress={onRetry} secondary />
+                <ActionButton compact label="Delete Drop" onPress={() => setDeleteConfirmationVisible(true)} secondary />
+              </View>
+            )
           ) : (
             <View accessibilityLabel="Delete Drop confirmation" style={styles.deleteConfirmation}>
               <Text accessibilityRole="header" style={styles.deleteConfirmationTitle}>Delete this Drop?</Text>
@@ -2707,6 +2867,26 @@ const styles = StyleSheet.create({
   durationSection: { flex: 1, gap: spacing.xxl, justifyContent: 'space-around' },
   centerSection: { alignItems: 'center', gap: spacing.xl, justifyContent: 'center', paddingVertical: spacing.xxxl },
   eyebrow: { color: colors.coral, ...typography.eyebrow },
+  deleteIconFallback: { color: colors.muted, fontSize: 13, fontWeight: '700' },
+  stageSection: { alignItems: 'center', gap: spacing.xl, justifyContent: 'center', paddingVertical: spacing.xxl },
+  stagePrompt: { color: colors.ink, fontFamily: typography.displayFamily, fontSize: 22, lineHeight: 28, textAlign: 'center' },
+  onAirPill: { alignItems: 'center', backgroundColor: colors.surfaceMuted, borderRadius: radii.pill, flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  onAirDot: { backgroundColor: colors.live, borderRadius: 4, height: 8, width: 8 },
+  onAirDotPaused: { backgroundColor: colors.muted },
+  onAirText: { color: colors.ink, ...typography.eyebrow },
+  boardHousing: { backgroundColor: colors.boardChassis, borderRadius: 14, overflow: 'hidden' },
+  boardBezelBar: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: spacing.md, paddingTop: spacing.sm },
+  boardBezelLabel: { color: '#94A3B8', flexShrink: 1, ...typography.eyebrow },
+  newDropPill: { alignItems: 'center', backgroundColor: '#1E273B', borderColor: 'rgba(255,255,255,0.12)', borderRadius: radii.pill, borderWidth: 1, justifyContent: 'center', minHeight: 36, paddingHorizontal: spacing.md },
+  newDropPillPressed: { opacity: 0.7 },
+  newDropPillText: { color: '#E2E8F0', fontSize: 12, fontWeight: '700' },
+  packsCard: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: 16, borderWidth: 1, flexDirection: 'row', gap: spacing.md, minHeight: 64, paddingHorizontal: spacing.lg, ...shadows.card },
+  packsCardPressed: { opacity: 0.8 },
+  packsAccent: { backgroundColor: colors.flow, borderRadius: 3, height: 32, width: 5 },
+  packsCopy: { flex: 1 },
+  packsTitle: { color: colors.ink, fontFamily: typography.displayFamily, fontSize: 18, fontWeight: '700' },
+  packsSubtitle: { color: colors.muted, fontSize: 13, marginTop: 2 },
+  packsChevron: { color: colors.muted, fontSize: 28 },
   heroTitle: { color: colors.inkStrong, fontFamily: typography.displayFamily, letterSpacing: -1, ...typography.displayLarge },
   packPracticeLabel: { color: colors.coral, fontSize: 13, fontWeight: '900', letterSpacing: 0.7, textTransform: 'uppercase' },
   sectionTitle: { color: colors.inkStrong, fontFamily: typography.displayFamily, ...typography.displayMedium },

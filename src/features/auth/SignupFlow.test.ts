@@ -56,7 +56,6 @@ async function renderSignupFlow() {
     tree = create(React.createElement(SignupFlow, {
       attempt,
       onClose: jest.fn(),
-      onSignedOut: jest.fn(),
       visible: true,
     }));
     await Promise.resolve();
@@ -74,7 +73,6 @@ async function renderOtpFlow({ devLoginEnabled = false, onDeveloperLogin = jest.
       attempt,
       onClose,
       onDeveloperLogin,
-      onSignedOut: jest.fn(),
       visible: true,
     }));
     await Promise.resolve();
@@ -137,8 +135,7 @@ describe('SignupFlow QA7 copy and transitions', () => {
         attempt,
         autoResumeUpload: true,
         onClose: jest.fn(),
-        onSignedOut: jest.fn(),
-        visible: true,
+          visible: true,
       }));
       await Promise.resolve();
     });
@@ -150,9 +147,11 @@ describe('SignupFlow QA7 copy and transitions', () => {
       tree.root.findByProps({ accessibilityLabel: 'Send email code' }).props.onPress();
       await Promise.resolve();
     });
-    expect(tree.root.findByProps({ placeholder: '123456' }).props.textContentType).toBe('oneTimeCode');
+    expect(tree.root.findByProps({ placeholder: '12345678' }).props.textContentType).toBe('oneTimeCode');
     await act(async () => { useAuthFlowStore.getState().setStep('complete'); });
-    expect(tree.root.findByProps({ children: 'Your account is ready.' })).toBeTruthy();
+    expect(tree.root.findByProps({ children: 'Starting your Quick Read…' })).toBeTruthy();
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Sign out' })).toHaveLength(0);
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Delete account' })).toHaveLength(0);
     act(() => tree.unmount());
   });
 
@@ -229,7 +228,6 @@ describe('SignupFlow QA7 copy and transitions', () => {
       attempt: activeAttempt,
       onAttemptClaimed,
       onClose: jest.fn(),
-      onSignedOut: jest.fn(),
       visible: true,
     });
     let tree!: ReturnType<typeof create>;
@@ -242,6 +240,44 @@ describe('SignupFlow QA7 copy and transitions', () => {
       serverAttemptId: 'server-attempt-1', clientAttemptId: 'attempt-1', ownerId: 'owner-one',
     });
     expect(authServiceMocks.claimUnclaimedAttempt.mock.calls).toHaveLength(1);
+    act(() => tree.unmount());
+  });
+});
+
+describe('SignupFlow post-verification handoff', () => {
+  beforeEach(() => {
+    authServiceMocks.getSession.mockResolvedValue({ user: { id: 'owner-one', is_anonymous: false } });
+    act(() => {
+      useAuthFlowStore.getState().reset();
+    });
+  });
+
+  async function openCodeStep(props: Record<string, unknown>) {
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(React.createElement(SignupFlow, { onClose: jest.fn(), visible: true, ...props } as never));
+      await Promise.resolve();
+    });
+    await act(async () => { useAuthFlowStore.getState().setEmail('owner@example.com'); useAuthFlowStore.getState().setStep('sign_in_otp'); });
+    return tree;
+  }
+
+  it('verifies automatically once a full code is entered and does not wait for a button press', async () => {
+    const tree = await openCodeStep({ attempt: null });
+    const verify = (jest.requireMock('./auth-service') as { verifyEmailSignIn: { mock: { calls: unknown[][] } } }).verifyEmailSignIn;
+    const before = verify.mock.calls.length;
+    await act(async () => { tree.root.findByProps({ placeholder: '12345678' }).props.onChangeText('1234567'); });
+    expect(verify.mock.calls.length).toBe(before);
+    await act(async () => { tree.root.findByProps({ placeholder: '12345678' }).props.onChangeText('1234 5678'); await Promise.resolve(); });
+    expect(verify.mock.calls.at(-1)).toEqual(['owner@example.com', '12345678']);
+    act(() => tree.unmount());
+  });
+
+  it('closes straight back to the app after a plain sign-in, with no account-ready screen', async () => {
+    const onClose = jest.fn();
+    const tree = await openCodeStep({ attempt: null, onClose });
+    await act(async () => { tree.root.findByProps({ placeholder: '12345678' }).props.onChangeText('12345678'); await Promise.resolve(); await Promise.resolve(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
 });

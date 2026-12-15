@@ -32,6 +32,7 @@ export function StudioDigitCell({
   font,
   height,
   reducedMotion,
+  showReflection = true,
   width,
 }: {
   char: string;
@@ -40,6 +41,8 @@ export function StudioDigitCell({
   /** Total cell height: hero glyph area + gap + reflection area. */
   height: number;
   reducedMotion: boolean;
+  /** Draws the blurred floor reflection under the glyph. Off for the recording Stage Mode, where the ghost digits read as a rendering glitch mid-transition. */
+  showReflection?: boolean;
   width: number;
 }) {
   // `trackedChar` mirrors `char` every render — it exists only so the block
@@ -113,7 +116,7 @@ export function StudioDigitCell({
   return (
     <View testID="studio-digit-cell">
     <Canvas style={{ height, width }}>
-      {reflectionHeight > 0 && (
+      {showReflection && reflectionHeight > 0 && (
         // An offscreen `layer` isolates this whole subtree so the `dstIn`
         // blend below only multiplies THIS content's own alpha — it never
         // reaches back to blend with the hero glyphs drawn afterward, or

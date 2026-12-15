@@ -23,6 +23,9 @@ export const colors = {
   boardCell: '#FFF4DE',
   boardCellBorder: '#C9B99F',
   overlay: 'rgba(16, 42, 67, 0.58)',
+  stage: '#0F172A',
+  stageText: '#F8F5EE',
+  live: '#C85A3B',
 } as const;
 
 export const spacing = {

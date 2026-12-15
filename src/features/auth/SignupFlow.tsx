@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+
+import { colors } from '@/ui/theme';
 
 import { useAuthFlowStore } from './auth-flow-store';
 import { authFlowResumeStep, getPendingAuth } from './auth-recovery';
@@ -8,14 +11,13 @@ import {
   beginEmailConversion,
   beginEmailSignIn,
   claimUnclaimedAttempt,
-  deleteAccount,
   getSession,
   isDevTestLoginEnabled,
   signInWithDevTestAccount,
-  signOut,
   verifyEmailConversion,
   verifyEmailSignIn,
 } from './auth-service';
+import { EMAIL_OTP_LENGTH, isOtpComplete, sanitizeOtpInput } from './otp-input';
 import type { UnclaimedAttempt } from './auth-recovery';
 
 export function SignupFlow({
@@ -25,7 +27,6 @@ export function SignupFlow({
   onAttemptClaimed,
   onClose,
   onDeveloperLogin,
-  onSignedOut,
   visible,
 }: {
   attempt: UnclaimedAttempt | null;
@@ -34,7 +35,6 @@ export function SignupFlow({
   onAttemptClaimed?: (claim: { serverAttemptId: string; clientAttemptId: string; ownerId: string }) => void;
   onClose: () => void;
   onDeveloperLogin?: () => void;
-  onSignedOut: () => void;
   visible: boolean;
 }) {
   const step = useAuthFlowStore((state) => state.step);
@@ -49,7 +49,6 @@ export function SignupFlow({
   const [devEmail, setDevEmail] = useState('');
   const [devPassword, setDevPassword] = useState('');
   const devLoginInFlight = useRef(false);
-  const [deleteConfirmation, setDeleteConfirmation] = useState(false);
   const isPostRecordingConversion = Boolean(attempt);
   const claimedAttemptRef = useRef<string | null>(null);
   const claimStartedForCompletionRef = useRef(false);
@@ -118,16 +117,29 @@ export function SignupFlow({
       }
     });
 
-  const verifyCode = () =>
+  const verifyCode = (code: string = otp) =>
     void run(async () => {
       if (activeStep === 'sign_in_otp') {
-        await verifyEmailSignIn(email, otp);
+        await verifyEmailSignIn(email, code);
       } else {
-        await verifyEmailConversion(email, otp);
+        await verifyEmailConversion(email, code);
       }
       setOtp('');
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
       await finishSetup();
+      // A sign-in that has nothing left to hand off (no take to claim and
+      // upload) just returns to the app — no intermediate "account ready"
+      // screen with Sign out / Delete account buttons.
+      if (!attempt) close();
     });
+
+  const handleOtpChange = (raw: string) => {
+    const next = sanitizeOtpInput(raw);
+    setOtp(next);
+    // Auto-verifies the moment a full code is typed or pasted (iOS one-time-code
+    // autofill lands here too); never while a request is already running.
+    if (isOtpComplete(next) && !busy) verifyCode(next);
+  };
 
   const submitDevLogin = async () => {
     if (busy || devLoginInFlight.current) {
@@ -190,19 +202,6 @@ export function SignupFlow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeStep, attempt, visible]);
 
-  const handleSignOut = () =>
-    void run(async () => {
-      await signOut();
-      onSignedOut();
-      close();
-    });
-
-  const handleDelete = () =>
-    void run(async () => {
-      await deleteAccount();
-      close();
-    });
-
   return (
     <Modal accessibilityViewIsModal animationType="slide" onRequestClose={close} transparent visible={visible}>
       <View style={styles.backdrop}>
@@ -245,8 +244,8 @@ export function SignupFlow({
                 <>
                   <Text accessibilityRole="header" style={styles.title}>Enter your code.</Text>
                   <Text style={styles.body}>We sent a one-time code to {email}. Your local take stays recoverable if the code expires.</Text>
-                  <TextInput autoCapitalize="none" autoComplete="one-time-code" autoCorrect={false} keyboardType="number-pad" onChangeText={setOtp} placeholder="123456" style={styles.input} textContentType="oneTimeCode" value={otp} />
-                  <FlowButton disabled={busy || otp.trim().length < 4} label={busy ? 'Checking code…' : 'Verify code'} onPress={verifyCode} />
+                  <TextInput autoCapitalize="none" autoComplete="one-time-code" autoCorrect={false} keyboardType="number-pad" maxLength={EMAIL_OTP_LENGTH + 2} onChangeText={handleOtpChange} placeholder={'12345678'.slice(0, EMAIL_OTP_LENGTH)} style={styles.input} textContentType="oneTimeCode" value={otp} />
+                  <FlowButton disabled={busy || !isOtpComplete(otp)} label={busy ? 'Checking code…' : 'Verify code'} onPress={() => verifyCode()} />
                   {isDevTestLoginEnabled() && <FlowButton label="Use Dev Test Account" onPress={() => setDevLoginOpen(true)} secondary />}
                   <FlowButton label="Back" onPress={() => setStep(activeStep === 'otp' ? 'email' : 'sign_in_email')} secondary />
                 </>
@@ -264,25 +263,20 @@ export function SignupFlow({
           )}
 
           {activeStep === 'complete' && (
-            <>
-              <Text accessibilityRole="header" style={styles.title}>Your account is ready.</Text>
-              <Text style={styles.body}>{attempt
-                ? autoResumeUpload
-                  ? 'Your approved Quick Read upload is starting. Your saved recording stays on this device.'
-                  : 'This take is attached to your account. Your recording remains on this device until you approve the Quick Read upload.'
-                : 'Your account is ready. New recordings can attach to this sign-in.'}</Text>
-              <FlowButton label="Done" onPress={close} />
-              <FlowButton label="Sign out" onPress={handleSignOut} secondary />
-              {!deleteConfirmation ? (
-                <FlowButton label="Delete account" onPress={() => setDeleteConfirmation(true)} secondary />
-              ) : (
-                <View style={styles.confirmationBox}>
-                  <Text style={styles.warning}>This deletes your account metadata and auth identity.</Text>
-                  <FlowButton disabled={busy} label="Delete my account" onPress={handleDelete} />
-                  <FlowButton label="Keep account" onPress={() => setDeleteConfirmation(false)} secondary />
-                </View>
-              )}
-            </>
+            attempt && autoResumeUpload ? (
+              <>
+                <Text accessibilityLiveRegion="polite" accessibilityRole="header" style={styles.title}>Starting your Quick Read…</Text>
+                <Text style={styles.body}>Your saved recording stays on this device while it uploads.</Text>
+              </>
+            ) : (
+              <>
+                <Text accessibilityRole="header" style={styles.title}>You&apos;re signed in.</Text>
+                <Text style={styles.body}>{attempt
+                  ? 'This take is attached to your account. Your recording remains on this device until you approve the Quick Read upload.'
+                  : 'New recordings can attach to this sign-in.'}</Text>
+                <FlowButton label="Done" onPress={close} />
+              </>
+            )
           )}
 
           {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
@@ -311,12 +305,10 @@ const styles = StyleSheet.create({
   title: { color: '#18332d', fontFamily: 'Georgia', fontSize: 32, fontWeight: '700', lineHeight: 38 },
   body: { color: '#526c63', fontSize: 16, lineHeight: 24 },
   input: { backgroundColor: '#f4ebdd', borderColor: '#c4b5a2', borderRadius: 12, borderWidth: 1, color: '#18332d', fontSize: 16, minHeight: 54, paddingHorizontal: 16 },
-  button: { alignItems: 'center', backgroundColor: '#e4572e', borderRadius: 12, justifyContent: 'center', minHeight: 54, paddingHorizontal: 16 },
+  button: { alignItems: 'center', backgroundColor: colors.ink, borderRadius: 12, justifyContent: 'center', minHeight: 54, paddingHorizontal: 16 },
   secondaryButton: { backgroundColor: 'transparent', borderColor: '#b9aa98', borderWidth: 1 },
   buttonText: { color: '#fffaf2', fontSize: 15, fontWeight: '900' },
   secondaryButtonText: { color: '#18332d' },
   disabled: { opacity: 0.45 },
   error: { backgroundColor: '#f8d8ca', borderRadius: 10, color: '#8c321e', fontSize: 14, lineHeight: 20, padding: 12 },
-  confirmationBox: { gap: 12 },
-  warning: { color: '#8c321e', fontSize: 14, lineHeight: 20 },
 });

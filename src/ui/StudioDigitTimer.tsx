@@ -27,6 +27,7 @@ export function StudioDigitTimer({
   fontSize,
   fontWeight = '700',
   reducedMotion = false,
+  showReflection = true,
   value,
 }: {
   color: string;
@@ -34,6 +35,8 @@ export function StudioDigitTimer({
   fontWeight?: TextStyle['fontWeight'];
   /** Skips the blur-morph, reflection, and vignette entirely — same treatment as this app's other decorative accents. */
   reducedMotion?: boolean;
+  /** Crisp numerals with no floor reflection and no tall reflection area under them. */
+  showReflection?: boolean;
   value: string | number;
 }) {
   const text = String(value);
@@ -56,7 +59,7 @@ export function StudioDigitTimer({
   );
 
   const metrics = useMemo(() => font.getMetrics(), [font]);
-  const cellHeight = Math.round((-metrics.ascent + metrics.descent) * 1.9);
+  const cellHeight = Math.round((-metrics.ascent + metrics.descent) * (showReflection ? 1.9 : 1.1));
 
   const rowWidth = chars.reduce((total, char) => total + cellWidthFor(char, font, digitCellWidth), 0);
   const vignetteWidth = Math.round(Math.max(rowWidth, fontSize) * 1.6);
@@ -94,6 +97,7 @@ export function StudioDigitTimer({
             font={font}
             height={cellHeight}
             reducedMotion={reducedMotion}
+            showReflection={showReflection}
             width={cellWidthFor(char, font, digitCellWidth)}
           />
         ))}

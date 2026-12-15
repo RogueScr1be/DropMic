@@ -341,6 +341,8 @@ export function useLocalAudioRecorder(screenFocused: boolean) {
       ? recorderState.metering ?? null
       : null,
     isPlaybackPlaying,
+    playbackPositionSeconds: Number.isFinite(playerStatus.currentTime) ? playerStatus.currentTime : 0,
+    playbackDurationSeconds: Number.isFinite(playerStatus.duration) ? playerStatus.duration : 0,
     error,
     uri: recorder.uri,
     requestPermission,
