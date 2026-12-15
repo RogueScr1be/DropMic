@@ -3,3 +3,12 @@ export const USE_STAGE_MODE_V2 = true;
 
 /** Post-record inline waveform player and the de-escalated Delete Drop control. Set false to fall back to the plain Play/Retry/Delete buttons. */
 export const USE_AUTH_HANDOFF_V2 = true;
+
+/**
+ * Sign in with Apple on the existing-account "Sign In" step. OFF until the Apple
+ * Developer capability, the Supabase Apple provider and a native rebuild exist
+ * (see docs/sign-in-with-apple.md). Never offered for anonymous-account conversion:
+ * `signInWithIdToken` creates a different Supabase user, which would break the
+ * same-user conversion contract.
+ */
+export const USE_APPLE_SIGN_IN = false;

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 
+import { USE_APPLE_SIGN_IN } from '@/config/feature-flags';
 import { colors } from '@/ui/theme';
 
 import { useAuthFlowStore } from './auth-flow-store';
@@ -17,6 +18,7 @@ import {
   verifyEmailConversion,
   verifyEmailSignIn,
 } from './auth-service';
+import { signInWithApple } from './apple-sign-in-native';
 import { EMAIL_OTP_LENGTH, isOtpComplete, sanitizeOtpInput } from './otp-input';
 import type { UnclaimedAttempt } from './auth-recovery';
 
@@ -133,6 +135,14 @@ export function SignupFlow({
       if (!attempt) close();
     });
 
+  const signInWithAppleTapped = () =>
+    void run(async () => {
+      if (!(await signInWithApple())) return;
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+      await finishSetup();
+      if (!attempt) close();
+    });
+
   const handleOtpChange = (raw: string) => {
     const next = sanitizeOtpInput(raw);
     setOtp(next);
@@ -234,6 +244,9 @@ export function SignupFlow({
               <Text style={styles.body}>{activeStep === 'email' ? 'We use a one-time code. No password required.' : 'Enter the email on your DropMic account.'}</Text>
               <TextInput autoCapitalize="none" autoComplete="email" autoCorrect={false} keyboardType="email-address" onChangeText={setEmail} placeholder="you@example.com" style={styles.input} textContentType="emailAddress" value={email} />
               <FlowButton disabled={busy} label={busy ? 'Sending code…' : 'Send email code'} onPress={sendCode} />
+              {USE_APPLE_SIGN_IN && activeStep === 'sign_in_email' ? (
+                <FlowButton disabled={busy} label="Sign in with Apple" onPress={signInWithAppleTapped} secondary />
+              ) : null}
               <FlowButton label="Back" onPress={() => setStep('explanation')} secondary />
             </>
           )}
