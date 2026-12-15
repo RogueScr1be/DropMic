@@ -25,6 +25,6 @@ describe('QA7-B completion contracts', () => {
   it('does not couple recovery, close, or retained playback paths to the bell', () => {
     expect(source).not.toContain('showRetainedCompletedTake(savedAttempt');
     expect(source).not.toContain('closeCompletedTake();\n        playCompletionBell');
-    expect(source).toContain('audio.play(recordingUri)');
+    expect(source).toContain('audio.play(recordingUri, ');
   });
 });
