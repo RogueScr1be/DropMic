@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { StatusBar } from 'expo-status-bar';
 import { SymbolView } from 'expo-symbols';
 import { useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 
@@ -1945,6 +1946,7 @@ function DropMicMainScreen() {
     <>
       <View collapsable={false} ref={screenSnapshotRootRef} style={styles.screenSnapshotRoot}>
       <AppShell
+        backgroundColor={USE_STAGE_MODE_V2 && displayedPhase === 'recording' ? colors.stage : undefined}
         header={displayedPhase === 'completion' || (USE_STAGE_MODE_V2 && (displayedPhase === 'recording' || displayedPhase === 'countdown')) ? null : (
           <AppHeader
             onBack={displayedPhase === 'duration_selection' ? () => changePhase('topic_reveal') : undefined}
@@ -2141,12 +2143,28 @@ function DropMicMainScreen() {
             onDelete={() => void deleteAttempt()}
             onDismiss={() => void closeCompletedTake()}
             onPause={() => void audio.pausePlayback().catch(() => undefined)}
-            onPlay={() =>
-              void audio.play(recordingUri).catch((playError) => {
+            onPlay={() => {
+              // Resumes from where a paused take stopped; a finished (or never
+              // started) take plays from the beginning.
+              const position = audio.playbackPositionSeconds;
+              const duration = audio.playbackDurationSeconds;
+              const resumeAt = duration > 0 && position > 0.5 && position < duration - 0.5 ? position : 0;
+              void audio.play(recordingUri, resumeAt).catch((playError) => {
                 setActionError(playError instanceof Error ? playError.message : 'Unable to play recording.');
                 dispatch({ type: 'FAILURE', message: playError instanceof Error ? playError.message : 'Unable to play recording.' });
-              })
-            }
+              });
+            }}
+            onSeek={(seconds) => {
+              // Releasing on the waveform moves the playhead of the take that is
+              // playing, or starts playback from that point when it is stopped.
+              if (audio.isPlaybackPlaying) {
+                void audio.seekPlayback(seconds);
+              } else {
+                void audio.play(recordingUri, seconds).catch((playError) => {
+                  setActionError(playError instanceof Error ? playError.message : 'Unable to play recording.');
+                });
+              }
+            }}
             onShare={shareSavedDrop}
             onShareError={setActionError}
             onRetry={() => void retryAttempt()}
@@ -2546,13 +2564,14 @@ function RecordingView({
   if (USE_STAGE_MODE_V2) {
     return (
       <View style={styles.stageSection}>
+        <StatusBar style="light" />
         <View style={styles.onAirPill}>
           <View style={[styles.onAirDot, isPaused && styles.onAirDotPaused]} />
           <Text style={styles.onAirText}>{isPaused ? 'PAUSED' : 'ON AIR'}</Text>
         </View>
         <Text accessibilityRole="text" style={styles.stagePrompt}>{prompt}</Text>
         <StudioDigitTimer
-          color={finalSeconds ? colors.live : colors.inkStrong}
+          color={finalSeconds ? colors.live : colors.stageText}
           fontSize={78}
           fontWeight="700"
           reducedMotion={reducedMotion}
@@ -2570,11 +2589,13 @@ function RecordingView({
               disabled={cleanupPending}
               label="Resume"
               large
+              onDarkSurface
               onPress={onResume}
             />
             <HoldToCancel
               disabled={cleanupPending}
               onCancel={onCancel}
+              onDarkSurface
               onHoldRelease={onHoldRelease}
               onHoldStart={onHoldStart}
               reducedMotion={reducedMotion}
@@ -2648,6 +2669,7 @@ function RecordingDockContent({ isCompleting, isPaused, onStop }: {
       accessibilityHint="Pauses this recording without finalizing it"
       disabled={isCompleting}
       label={isCompleting ? 'Saving Drop…' : 'Stop'}
+      onDarkSurface={USE_STAGE_MODE_V2}
       onPress={onStop}
     />
   );
@@ -2667,6 +2689,7 @@ function CompletionView({
   onDismiss,
   onPause,
   onPlay,
+  onSeek,
   onShare,
   onShareError,
   onRetry,
@@ -2689,6 +2712,7 @@ function CompletionView({
   onDismiss: () => void;
   onPause: () => void;
   onPlay: () => void;
+  onSeek: (seconds: number) => void;
   onShare: () => Promise<void>;
   onShareError: (message: string) => void;
   onRetry: () => void;
@@ -2742,6 +2766,7 @@ function CompletionView({
               isPlaying={isPlaybackPlaying}
               onPause={onPause}
               onPlay={onPlay}
+              onSeek={onSeek}
               positionSeconds={playbackPositionSeconds}
             />
           ) : (
@@ -2869,11 +2894,11 @@ const styles = StyleSheet.create({
   eyebrow: { color: colors.coral, ...typography.eyebrow },
   deleteIconFallback: { color: colors.muted, fontSize: 13, fontWeight: '700' },
   stageSection: { alignItems: 'center', gap: spacing.xl, justifyContent: 'center', paddingVertical: spacing.xxl },
-  stagePrompt: { color: colors.ink, fontFamily: typography.displayFamily, fontSize: 22, lineHeight: 28, textAlign: 'center' },
-  onAirPill: { alignItems: 'center', backgroundColor: colors.surfaceMuted, borderRadius: radii.pill, flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  stagePrompt: { color: colors.stageText, fontFamily: typography.displayFamily, fontSize: 22, lineHeight: 28, textAlign: 'center' },
+  onAirPill: { alignItems: 'center', backgroundColor: 'rgba(248,245,238,0.1)', borderRadius: radii.pill, flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   onAirDot: { backgroundColor: colors.live, borderRadius: 4, height: 8, width: 8 },
-  onAirDotPaused: { backgroundColor: colors.muted },
-  onAirText: { color: colors.ink, ...typography.eyebrow },
+  onAirDotPaused: { backgroundColor: 'rgba(248,245,238,0.45)' },
+  onAirText: { color: colors.stageText, ...typography.eyebrow },
   boardHousing: { backgroundColor: colors.boardChassis, borderRadius: 14, overflow: 'hidden' },
   boardBezelBar: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: spacing.md, paddingTop: spacing.sm },
   boardBezelLabel: { color: '#94A3B8', flexShrink: 1, ...typography.eyebrow },

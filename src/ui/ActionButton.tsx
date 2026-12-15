@@ -108,11 +108,12 @@ export function ActionButton({
           large && styles.large,
           secondary && styles.secondary,
           secondary && onDarkSurface && styles.secondaryOnDark,
+          !secondary && onDarkSurface && styles.primaryOnDark,
           emphasizedBorder && styles.emphasizedBorder,
           pressed && styles.pressed,
           disabled && styles.disabled,
         ]}>
-        <Text maxFontSizeMultiplier={1.5} style={[styles.label, emphasizedLabel && styles.labelEmphasized, large && styles.labelLarge, secondary && styles.secondaryLabel, secondary && onDarkSurface && styles.secondaryLabelOnDark]}>{label}</Text>
+        <Text maxFontSizeMultiplier={1.5} style={[styles.label, emphasizedLabel && styles.labelEmphasized, large && styles.labelLarge, secondary && styles.secondaryLabel, secondary && onDarkSurface && styles.secondaryLabelOnDark, !secondary && onDarkSurface && styles.primaryLabelOnDark]}>{label}</Text>
         {showRingAccent && size && <ActionButtonRingAccent height={size.height} radius={radius} width={size.width} />}
         {showElectricBorderAccent && size && (
           <ElectricBorder borderRadius={radius} chaos={0.5} color={colors.flow} height={size.height} outset={6} spread={0.6} strands={3} thickness={2.4} width={size.width} />
@@ -140,6 +141,9 @@ const styles = StyleSheet.create({
   secondaryLabel: { color: colors.ink },
   secondaryOnDark: { borderColor: 'rgba(255, 255, 255, 0.5)' },
   secondaryLabelOnDark: { color: colors.white },
+  // A primary action on the dark Stage Mode backdrop: the app's navy fill would vanish, so it inverts to cream with navy text.
+  primaryOnDark: { backgroundColor: colors.stageText, borderColor: colors.stageText },
+  primaryLabelOnDark: { color: colors.ink },
   pressed: { opacity: 0.72 },
   disabled: { opacity: 0.45 },
 });

@@ -33,3 +33,11 @@ export function formatPlaybackTime(seconds: number): string {
   const whole = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
+
+/** Where along the bar row (0–1) a touch landed, clamped to the row. */
+export function fractionFromTouch(x: number, width: number): number {
+  if (!(width > 0) || !Number.isFinite(x)) {
+    return 0;
+  }
+  return Math.min(1, Math.max(0, x / width));
+}

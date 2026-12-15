@@ -175,14 +175,14 @@ export function useLocalAudioRecorder(screenFocused: boolean) {
   }, [recorder]);
 
   const play = useCallback(
-    async (uri: string) => {
+    async (uri: string, startAtSeconds = 0) => {
       try {
         await configureExplicitPlaybackAudioMode();
         if (lastPlayerUri.current !== uri) {
           player.replace(uri);
           lastPlayerUri.current = uri;
         }
-        await player.seekTo(0);
+        await player.seekTo(startAtSeconds);
         player.play();
         setIsPlaybackPlaying(true);
       } catch (playbackError) {
@@ -192,6 +192,14 @@ export function useLocalAudioRecorder(screenFocused: boolean) {
     },
     [player],
   );
+
+  /** Moves the playhead of the take that is already loaded; does nothing when no take is loaded. */
+  const seekPlayback = useCallback(async (seconds: number) => {
+    if (!lastPlayerUri.current) {
+      return;
+    }
+    await Promise.resolve(player.seekTo(Math.max(0, seconds))).catch(() => undefined);
+  }, [player]);
 
   const pausePlayback = useCallback(async () => {
     if (!lastPlayerUri.current) {
@@ -353,6 +361,7 @@ export function useLocalAudioRecorder(screenFocused: boolean) {
     finalize,
     play,
     pausePlayback,
+    seekPlayback,
     stopPlayback,
     deleteRecording: deleteRetainedRecording,
     discardTransientRecording,

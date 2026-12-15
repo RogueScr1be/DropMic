@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { downsampleLevels, formatPlaybackTime, neutralBars, playedBarCount } from './take-waveform';
+import { downsampleLevels, formatPlaybackTime, fractionFromTouch, neutralBars, playedBarCount } from './take-waveform';
 
 describe('take waveform', () => {
   it('averages levels into a fixed bucket count', () => {
@@ -33,5 +33,12 @@ describe('take waveform', () => {
     expect(formatPlaybackTime(75)).toBe('1:15');
     expect(formatPlaybackTime(Number.NaN)).toBe('0:00');
     expect(formatPlaybackTime(-3)).toBe('0:00');
+  });
+
+  it('maps a touch to a clamped 0–1 position along the waveform', () => {
+    expect(fractionFromTouch(50, 200)).toBe(0.25);
+    expect(fractionFromTouch(-20, 200)).toBe(0);
+    expect(fractionFromTouch(260, 200)).toBe(1);
+    expect(fractionFromTouch(10, 0)).toBe(0);
   });
 });

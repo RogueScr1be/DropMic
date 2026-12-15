@@ -63,7 +63,7 @@ export function StageWaveform({ live, meteringDb }: { live: boolean; meteringDb:
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.wrap} testID="stage-waveform">
       <Canvas onSize={canvasSize} style={StyleSheet.absoluteFill}>
-        <Path color="rgba(16,42,67,0.55)" path={calmPath} />
+        <Path color="rgba(248,245,238,0.62)" path={calmPath} />
         <Path color={colors.live} path={peakPath} />
       </Canvas>
     </View>

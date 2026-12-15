@@ -6,9 +6,12 @@ import { colors, spacing } from './theme';
 import { responsiveLayout, type ResponsiveLayout } from './responsive';
 
 export function AppShell({
+  backgroundColor,
   children,
   header,
 }: {
+  /** Overrides the cream page color, e.g. for the dark recording Stage Mode. */
+  backgroundColor?: string;
   children: (layout: ResponsiveLayout) => ReactNode;
   header: ReactNode;
 }) {
@@ -17,7 +20,7 @@ export function AppShell({
   const layout = responsiveLayout({ fontScale, height, insets, width });
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={[styles.safeArea, backgroundColor ? { backgroundColor } : null]}>
       <ScrollView
         automaticallyAdjustKeyboardInsets
         contentContainerStyle={[

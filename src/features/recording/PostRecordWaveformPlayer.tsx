@@ -1,12 +1,13 @@
-import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { Canvas, Path, Skia, type SkSize } from '@shopify/react-native-skia';
 import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
 
 import { ActionButton } from '@/ui/ActionButton';
 import { colors, radii, spacing } from '@/ui/theme';
 
-import { TAKE_WAVEFORM_BAR_COUNT, formatPlaybackTime, neutralBars, playedBarCount } from './take-waveform';
+import { TAKE_WAVEFORM_BAR_COUNT, formatPlaybackTime, fractionFromTouch, neutralBars, playedBarCount } from './take-waveform';
 
 /**
  * Post-record review's compact player: a play/pause control, a bar waveform
@@ -21,6 +22,7 @@ export function PostRecordWaveformPlayer({
   isPlaying,
   onPause,
   onPlay,
+  onSeek,
   positionSeconds,
 }: {
   bars: readonly number[] | null;
@@ -28,10 +30,34 @@ export function PostRecordWaveformPlayer({
   isPlaying: boolean;
   onPause: () => void;
   onPlay: () => void;
+  /** Called once, on release, with the chosen position in seconds. */
+  onSeek?: (seconds: number) => void;
   positionSeconds: number;
 }) {
   const levels = bars && bars.length === TAKE_WAVEFORM_BAR_COUNT ? bars : neutralBars();
-  const played = playedBarCount(positionSeconds, durationSeconds);
+  const [scrubFraction, setScrubFraction] = useState<number | null>(null);
+  const laneWidth = useRef(0);
+  const lastTickBar = useRef(-1);
+  const shownPosition = scrubFraction === null ? positionSeconds : scrubFraction * durationSeconds;
+  const played = playedBarCount(shownPosition, durationSeconds);
+
+  const updateScrub = (event: GestureResponderEvent) => {
+    const fraction = fractionFromTouch(event.nativeEvent.locationX, laneWidth.current);
+    setScrubFraction(fraction);
+    const bar = Math.floor(fraction * TAKE_WAVEFORM_BAR_COUNT);
+    if (bar !== lastTickBar.current) {
+      lastTickBar.current = bar;
+      void Haptics.selectionAsync().catch(() => undefined);
+    }
+  };
+  const finishScrub = (event: GestureResponderEvent) => {
+    const fraction = fractionFromTouch(event.nativeEvent.locationX, laneWidth.current);
+    setScrubFraction(null);
+    lastTickBar.current = -1;
+    if (durationSeconds > 0) {
+      onSeek?.(fraction * durationSeconds);
+    }
+  };
   const canvasSize = useSharedValue<SkSize>({ height: 0, width: 0 });
   const playedCount = useSharedValue(played);
   useEffect(() => {
@@ -75,14 +101,31 @@ export function PostRecordWaveformPlayer({
           onPress={isPlaying ? onPause : onPlay}
         />
       </View>
-      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.waveform}>
+      <View
+        accessibilityHint="Touch and drag to choose where playback starts"
+        accessibilityLabel="Playback position"
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        accessibilityRole="adjustable"
+        accessibilityValue={{ text: `${formatPlaybackTime(shownPosition)} of ${formatPlaybackTime(durationSeconds)}` }}
+        onAccessibilityAction={(event) => {
+          const step = event.nativeEvent.actionName === 'increment' ? 5 : -5;
+          onSeek?.(Math.min(durationSeconds, Math.max(0, shownPosition + step)));
+        }}
+        onLayout={(event: LayoutChangeEvent) => { laneWidth.current = event.nativeEvent.layout.width; }}
+        onResponderGrant={updateScrub}
+        onResponderMove={updateScrub}
+        onResponderRelease={finishScrub}
+        onResponderTerminate={() => { setScrubFraction(null); lastTickBar.current = -1; }}
+        onStartShouldSetResponder={() => Boolean(onSeek) && durationSeconds > 0}
+        style={styles.waveform}
+        testID="post-record-scrubber">
         <Canvas onSize={canvasSize} style={StyleSheet.absoluteFill}>
           <Path color="rgba(17,24,39,0.18)" path={unplayedPath} />
           <Path color={colors.ink} path={playedPath} />
         </Canvas>
       </View>
       <Text maxFontSizeMultiplier={1.3} style={styles.time}>
-        {formatPlaybackTime(positionSeconds)} / {formatPlaybackTime(durationSeconds)}
+        {formatPlaybackTime(shownPosition)} / {formatPlaybackTime(durationSeconds)}
       </Text>
     </View>
   );

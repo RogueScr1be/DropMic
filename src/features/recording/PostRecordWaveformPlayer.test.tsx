@@ -45,4 +45,26 @@ describe('PostRecordWaveformPlayer', () => {
     expect(JSON.stringify(tree.toJSON())).toContain('0:30');
     act(() => tree.unmount());
   });
+
+  it('previews the touched position while dragging and seeks once on release', () => {
+    const onSeek = jest.fn();
+    const tree = mount({ durationSeconds: 30, onSeek, positionSeconds: 0 });
+    const lane = tree.root.findByProps({ testID: 'post-record-scrubber' });
+    act(() => lane.props.onLayout({ nativeEvent: { layout: { width: 200, height: 40, x: 0, y: 0 } } }));
+    act(() => lane.props.onResponderGrant({ nativeEvent: { locationX: 50 } }));
+    expect(JSON.stringify(tree.toJSON())).toContain('0:07');
+    act(() => lane.props.onResponderMove({ nativeEvent: { locationX: 100 } }));
+    expect(onSeek).not.toHaveBeenCalled();
+    act(() => lane.props.onResponderRelease({ nativeEvent: { locationX: 100 } }));
+    expect(onSeek).toHaveBeenCalledTimes(1);
+    expect(onSeek).toHaveBeenCalledWith(15);
+    act(() => tree.unmount());
+  });
+
+  it('is not a touch target when no seek handler is given', () => {
+    const tree = mount({});
+    const lane = tree.root.findByProps({ testID: 'post-record-scrubber' });
+    expect(lane.props.onStartShouldSetResponder()).toBe(false);
+    act(() => tree.unmount());
+  });
 });
