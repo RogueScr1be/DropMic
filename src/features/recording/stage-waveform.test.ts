@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { describe, expect, it } from '@jest/globals';
 
 import {
@@ -38,5 +40,14 @@ describe('stage waveform', () => {
   it('flags only loud peaks for the live accent color', () => {
     expect(isPeakLevel(0.75)).toBe(false);
     expect(isPeakLevel(0.76)).toBe(true);
+  });
+
+  it('never uses default parameter values in worklet functions (module constants are not reliably captured on the UI thread)', () => {
+    const source = readFileSync(join(__dirname, 'stage-waveform.ts'), 'utf8');
+    const signatures = source.match(/export function \w+\(([^)]*)\)[^{]*\{\s*'worklet'/g) ?? [];
+    expect(signatures.length).toBeGreaterThanOrEqual(4);
+    for (const signature of signatures) {
+      expect(signature).not.toMatch(/=\s*[A-Z_]{3,}/);
+    }
   });
 });

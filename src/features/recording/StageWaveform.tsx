@@ -7,16 +7,12 @@ import { colors } from '@/ui/theme';
 
 import { normalizeMeteringLevel } from './RecordingIndicator';
 import {
-  STAGE_WAVEFORM_BAR_COUNT,
   STAGE_WAVEFORM_MAX_HEIGHT,
   emptyWaveformLevels,
   isPeakLevel,
   pushWaveformLevel,
   waveformBarHeight,
 } from './stage-waveform';
-
-const BAR_WIDTH = 3.5;
-const BAR_GAP = 5;
 
 /**
  * Stage Mode's live level history: a rolling row of mirrored pill bars, one
@@ -42,7 +38,12 @@ export function StageWaveform({ live, meteringDb }: { live: boolean; meteringDb:
     if (width <= 0 || height <= 0) {
       return path;
     }
-    const rowWidth = STAGE_WAVEFORM_BAR_COUNT * BAR_WIDTH + (STAGE_WAVEFORM_BAR_COUNT - 1) * BAR_GAP;
+    // Local copies: constants read inside a worklet are resolved here rather
+    // than relying on closure capture of module scope.
+    const barCount = 32;
+    const barWidth = 3.5;
+    const barGap = 5;
+    const rowWidth = barCount * barWidth + (barCount - 1) * barGap;
     const startX = (width - rowWidth) / 2;
     const centerY = height / 2;
     levels.value.forEach((level, index) => {
@@ -50,8 +51,8 @@ export function StageWaveform({ live, meteringDb }: { live: boolean; meteringDb:
         return;
       }
       const barHeight = Math.min(height, waveformBarHeight(level));
-      const x = startX + index * (BAR_WIDTH + BAR_GAP);
-      path.addRRect(Skia.RRectXY(Skia.XYWHRect(x, centerY - barHeight / 2, BAR_WIDTH, barHeight), BAR_WIDTH / 2, BAR_WIDTH / 2));
+      const x = startX + index * (barWidth + barGap);
+      path.addRRect(Skia.RRectXY(Skia.XYWHRect(x, centerY - barHeight / 2, barWidth, barHeight), barWidth / 2, barWidth / 2));
     });
     return path;
   };

@@ -8,11 +8,6 @@ import { colors, radii, spacing } from '@/ui/theme';
 
 import { TAKE_WAVEFORM_BAR_COUNT, formatPlaybackTime, neutralBars, playedBarCount } from './take-waveform';
 
-const BAR_WIDTH = 3;
-const BAR_GAP = 3.5;
-const MAX_BAR_HEIGHT = 34;
-const MIN_BAR_HEIGHT = 4;
-
 /**
  * Post-record review's compact player: a play/pause control, a bar waveform
  * drawn from the levels captured while this take was recorded (flat neutral
@@ -50,15 +45,20 @@ export function PostRecordWaveformPlayer({
     if (width <= 0 || height <= 0) {
       return path;
     }
-    const rowWidth = TAKE_WAVEFORM_BAR_COUNT * BAR_WIDTH + (TAKE_WAVEFORM_BAR_COUNT - 1) * BAR_GAP;
+    const barCount = 36;
+    const barWidth = 3;
+    const barGap = 3.5;
+    const minBarHeight = 4;
+    const maxBarHeight = 34;
+    const rowWidth = barCount * barWidth + (barCount - 1) * barGap;
     const startX = Math.max(0, (width - rowWidth) / 2);
     levels.forEach((level, index) => {
       if ((index < playedCount.value) !== wantPlayed) {
         return;
       }
-      const barHeight = Math.min(height, MIN_BAR_HEIGHT + level * (MAX_BAR_HEIGHT - MIN_BAR_HEIGHT));
-      const x = startX + index * (BAR_WIDTH + BAR_GAP);
-      path.addRRect(Skia.RRectXY(Skia.XYWHRect(x, (height - barHeight) / 2, BAR_WIDTH, barHeight), BAR_WIDTH / 2, BAR_WIDTH / 2));
+      const barHeight = Math.min(height, minBarHeight + level * (maxBarHeight - minBarHeight));
+      const x = startX + index * (barWidth + barGap);
+      path.addRRect(Skia.RRectXY(Skia.XYWHRect(x, (height - barHeight) / 2, barWidth, barHeight), barWidth / 2, barWidth / 2));
     });
     return path;
   };
