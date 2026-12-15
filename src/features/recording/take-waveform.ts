@@ -28,6 +28,15 @@ export function playedBarCount(positionSeconds: number, durationSeconds: number,
   return Math.min(buckets, Math.floor((positionSeconds / durationSeconds) * buckets));
 }
 
+/** A 0–1 drag fraction across the full track, resolved to a clamped seconds value. */
+export function secondsForFraction(fraction: number, durationSeconds: number): number {
+  if (!(durationSeconds > 0)) {
+    return 0;
+  }
+  const clampedFraction = Math.min(1, Math.max(0, Number.isFinite(fraction) ? fraction : 0));
+  return clampedFraction * durationSeconds;
+}
+
 /** m:ss, tabular and never negative or NaN. */
 export function formatPlaybackTime(seconds: number): string {
   const whole = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;

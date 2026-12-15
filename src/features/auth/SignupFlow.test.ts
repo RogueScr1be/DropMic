@@ -1,5 +1,6 @@
 import React from 'react';
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { Platform } from 'react-native';
 import { act, create } from 'react-test-renderer';
 
 import { useAuthFlowStore } from './auth-flow-store';
@@ -12,11 +13,13 @@ jest.mock('./auth-recovery', () => ({
 
 jest.mock('./auth-service', () => ({
   AuthServiceError: class AuthServiceError extends Error {},
+  beginAppleSignIn: jest.fn<() => Promise<{ user: { id: string } } | null>>().mockResolvedValue(null),
   beginEmailConversion: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
   beginEmailSignIn: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
   claimUnclaimedAttempt: jest.fn<() => Promise<string>>().mockResolvedValue('attempt-1'),
   deleteAccount: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
   getSession: jest.fn<() => Promise<{ user: { id: string; is_anonymous: boolean } } | null>>().mockResolvedValue(null),
+  isAppleSignInAvailable: jest.fn<() => Promise<boolean>>().mockResolvedValue(false),
   isDevTestLoginEnabled: jest.fn(() => false),
   signInWithDevTestAccount: jest.fn<() => Promise<{ user: { is_anonymous: false } }>>().mockResolvedValue({ user: { is_anonymous: false } }),
   signOut: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
@@ -28,8 +31,10 @@ jest.mock('./auth-service', () => ({
 import { SignupFlow } from './SignupFlow';
 
 const authServiceMocks = jest.requireMock('./auth-service') as {
+  beginAppleSignIn: { mockReset: () => { mockResolvedValue: (value: unknown) => void }; mockResolvedValue: (value: unknown) => void; mockResolvedValueOnce: (value: unknown) => void; mock: { calls: unknown[][] } };
   claimUnclaimedAttempt: { mockImplementationOnce: (implementation: () => Promise<string>) => void; mock: { calls: unknown[][] } };
   getSession: { mockResolvedValue: (value: unknown) => void };
+  isAppleSignInAvailable: { mockReset: () => { mockResolvedValue: (value: unknown) => void }; mockResolvedValue: (value: unknown) => void; mockResolvedValueOnce: (value: unknown) => void };
   isDevTestLoginEnabled: { mockReturnValue: (value: boolean) => void };
   signInWithDevTestAccount: {
     mockResolvedValue: (value: unknown) => void;
@@ -38,6 +43,8 @@ const authServiceMocks = jest.requireMock('./auth-service') as {
     mock: { calls: unknown[][] };
   };
 };
+const mockBeginAppleSignIn = authServiceMocks.beginAppleSignIn;
+const mockIsAppleSignInAvailable = authServiceMocks.isAppleSignInAvailable;
 const mockIsDevTestLoginEnabled = authServiceMocks.isDevTestLoginEnabled;
 const mockSignInWithDevTestAccount = authServiceMocks.signInWithDevTestAccount;
 
@@ -240,6 +247,95 @@ describe('SignupFlow QA7 copy and transitions', () => {
       serverAttemptId: 'server-attempt-1', clientAttemptId: 'attempt-1', ownerId: 'owner-one',
     });
     expect(authServiceMocks.claimUnclaimedAttempt.mock.calls).toHaveLength(1);
+    act(() => tree.unmount());
+  });
+});
+
+describe('SignupFlow Sign in with Apple', () => {
+  const originalPlatformOS = Platform.OS;
+
+  // This file never calls jest.clearAllMocks() between tests (see the other
+  // describe blocks above), so every mock here is reset to an explicit,
+  // persistent (non-`Once`) value at the start of each test instead of
+  // relying on a `mockResolvedValueOnce` queue — a queued value can be
+  // consumed by an unrelated render from a different test.
+  beforeEach(() => {
+    authServiceMocks.getSession.mockResolvedValue(null);
+    mockIsAppleSignInAvailable.mockReset().mockResolvedValue(false);
+    mockBeginAppleSignIn.mockReset().mockResolvedValue(null);
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+    act(() => {
+      useAuthFlowStore.getState().reset();
+    });
+  });
+
+  afterEach(() => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+  });
+
+  it('never checks availability or offers the button on a non-iOS platform', async () => {
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    mockIsAppleSignInAvailable.mockResolvedValue(true);
+
+    const tree = await renderSignupFlow();
+
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Sign in with Apple' })).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it('offers no Apple option when the device/account cannot support it', async () => {
+    mockIsAppleSignInAvailable.mockResolvedValue(false);
+
+    const tree = await renderSignupFlow();
+
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Sign in with Apple' })).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it('completes setup and closes once Apple sign-in returns a session', async () => {
+    mockIsAppleSignInAvailable.mockResolvedValue(true);
+    mockBeginAppleSignIn.mockResolvedValue({ user: { id: 'apple-user-1' } });
+    authServiceMocks.getSession.mockResolvedValue({ user: { id: 'apple-user-1', is_anonymous: false } });
+    const onClose = jest.fn();
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(React.createElement(SignupFlow, { attempt: null, onClose, visible: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const appleButton = tree.root.findByProps({ accessibilityLabel: 'Sign in with Apple' });
+    await act(async () => {
+      appleButton.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockBeginAppleSignIn).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it('stays on the explanation screen without closing when the user dismisses the Apple sheet', async () => {
+    mockIsAppleSignInAvailable.mockResolvedValue(true);
+    mockBeginAppleSignIn.mockResolvedValue(null);
+    const onClose = jest.fn();
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(React.createElement(SignupFlow, { attempt: null, onClose, visible: true }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const appleButton = tree.root.findByProps({ accessibilityLabel: 'Sign in with Apple' });
+    await act(async () => {
+      appleButton.props.onPress();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(useAuthFlowStore.getState().step).toBe('explanation');
     act(() => tree.unmount());
   });
 });

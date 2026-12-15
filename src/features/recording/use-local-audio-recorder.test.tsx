@@ -142,6 +142,71 @@ describe('useLocalAudioRecorder', () => {
     expect(setAudioModeAsync).toHaveBeenCalledWith(EXPLICIT_PLAYBACK_AUDIO_MODE);
   });
 
+  it('seeks to an arbitrary position without touching play/pause state, for the waveform scrubber', async () => {
+    let api!: ReturnType<typeof useLocalAudioRecorder>;
+    act(() => {
+      create(<Harness expose={(nextApi) => { api = nextApi; }} />);
+    });
+
+    let uri: string | null = null;
+    await act(async () => {
+      await api.prepare();
+      await api.start();
+      uri = await api.finalize();
+      await api.play(uri as string);
+    });
+    mockPlayer.seekTo.mockClear();
+    mockPlayer.play.mockClear();
+    mockPlayer.pause.mockClear();
+
+    await act(async () => {
+      await api.seekToSeconds(12.5);
+    });
+
+    expect(mockPlayer.seekTo).toHaveBeenCalledWith(12.5);
+    expect(mockPlayer.play).not.toHaveBeenCalled();
+    expect(mockPlayer.pause).not.toHaveBeenCalled();
+  });
+
+  it('clamps a negative or non-finite seek target to 0', async () => {
+    let api!: ReturnType<typeof useLocalAudioRecorder>;
+    act(() => {
+      create(<Harness expose={(nextApi) => { api = nextApi; }} />);
+    });
+
+    let uri: string | null = null;
+    await act(async () => {
+      await api.prepare();
+      await api.start();
+      uri = await api.finalize();
+      await api.play(uri as string);
+    });
+    mockPlayer.seekTo.mockClear();
+
+    await act(async () => {
+      await api.seekToSeconds(-4);
+    });
+    expect(mockPlayer.seekTo).toHaveBeenLastCalledWith(0);
+
+    await act(async () => {
+      await api.seekToSeconds(Number.NaN);
+    });
+    expect(mockPlayer.seekTo).toHaveBeenLastCalledWith(0);
+  });
+
+  it('does nothing when seeking before any take has been loaded for playback', async () => {
+    let api!: ReturnType<typeof useLocalAudioRecorder>;
+    act(() => {
+      create(<Harness expose={(nextApi) => { api = nextApi; }} />);
+    });
+
+    await act(async () => {
+      await api.seekToSeconds(5);
+    });
+
+    expect(mockPlayer.seekTo).not.toHaveBeenCalled();
+  });
+
   it('stops and releases retained playback before returning to the board', async () => {
     let api!: ReturnType<typeof useLocalAudioRecorder>;
     act(() => {

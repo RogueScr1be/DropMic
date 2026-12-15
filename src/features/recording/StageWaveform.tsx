@@ -62,7 +62,10 @@ export function StageWaveform({ live, meteringDb }: { live: boolean; meteringDb:
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.wrap} testID="stage-waveform">
       <Canvas onSize={canvasSize} style={StyleSheet.absoluteFill}>
-        <Path color="rgba(16,42,67,0.55)" path={calmPath} />
+        {/* Stage Mode's screen is `colors.stage` (navy) — a dark-on-light ink
+            fill here would be nearly invisible against it. Light, translucent
+            `colors.stageText` reads as a subtle bar against the navy instead. */}
+        <Path color="rgba(248,245,238,0.4)" path={calmPath} />
         <Path color={colors.live} path={peakPath} />
       </Canvas>
     </View>

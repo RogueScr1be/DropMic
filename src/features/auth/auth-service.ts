@@ -1,3 +1,5 @@
+import * as AppleAuthentication from 'expo-apple-authentication';
+
 import {
   clearPendingAuth,
   clearUnclaimedAttempt,
@@ -144,6 +146,82 @@ export async function verifyEmailSignIn(email: string, token: string) {
   throwIfError(result.error);
   if (!result.data.session) {
     throw new AuthServiceError('The code was accepted but no session was returned.');
+  }
+  await clearPendingAuth();
+  return result.data.session;
+}
+
+/** Whether this device can present the Apple Sign In sheet at all (iOS 13+, and never on the Simulator's older iOS runtimes or on Android/web). Check this before offering the button. */
+export async function isAppleSignInAvailable() {
+  try {
+    return await AppleAuthentication.isAvailableAsync();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Links the signed-in Apple identity onto the CURRENT session rather than
+ * starting a new one — same continuity goal as `beginEmailConversion`:
+ * convert anonymous-with-local-attempts into a permanent account without
+ * losing that user's id. Supabase's own conflict handling (an identity
+ * already linked elsewhere) surfaces as `result.error`, not a silent
+ * swap to a different account, so no extra continuity check is needed
+ * here the way `assertConversionContinuity` covers the email OTP's
+ * separate-round-trip gap.
+ */
+export async function beginAppleSignIn() {
+  const client = requireClient();
+  await ensureAnonymousSession();
+
+  // expo-crypto's native module throws the instant it's required, unlike
+  // expo-apple-authentication's own graceful (requireOptionalNativeModule)
+  // fallback — a module-level `import` would crash every caller of this
+  // whole file on any binary built before this module was linked in.
+  // Loading it only here, once this function actually runs (which in
+  // practice means isAppleSignInAvailable() already gated the button that
+  // calls it), keeps that failure contained to this one call instead. A
+  // plain `require` (not dynamic `import()`, which Jest only supports
+  // behind an experimental flag this project doesn't enable) is lazy in
+  // exactly the way that matters here: it isn't evaluated until this line
+  // actually runs.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Crypto: typeof import('expo-crypto') = require('expo-crypto');
+
+  // Apple's nonce flow: a random value is generated here and its SHA-256
+  // hash is what Apple actually sees; the ORIGINAL (unhashed) value is what
+  // Supabase re-hashes and compares against the identity token's own nonce
+  // claim, to prove this token was minted for this exact request.
+  const rawNonce = Crypto.randomUUID();
+  const hashedNonce = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, rawNonce);
+
+  let credential: AppleAuthentication.AppleAuthenticationCredential;
+  try {
+    credential = await AppleAuthentication.signInAsync({
+      nonce: hashedNonce,
+      requestedScopes: [AppleAuthentication.AppleAuthenticationScope.FULL_NAME, AppleAuthentication.AppleAuthenticationScope.EMAIL],
+    });
+  } catch (appleError) {
+    const code = appleError && typeof appleError === 'object' && 'code' in appleError ? String((appleError as { code: unknown }).code) : null;
+    if (code === 'ERR_REQUEST_CANCELED') {
+      // The user dismissed Apple's own sheet — not a failure to surface.
+      return null;
+    }
+    throw new AuthServiceError('Sign in with Apple was not completed. Try again.');
+  }
+
+  if (!credential.identityToken) {
+    throw new AuthServiceError('Apple did not return a sign-in token. Try again.');
+  }
+
+  const result = await client.auth.linkIdentity({
+    nonce: rawNonce,
+    provider: 'apple',
+    token: credential.identityToken,
+  });
+  throwIfError(result.error);
+  if (!result.data.session) {
+    throw new AuthServiceError('Apple sign-in was accepted but no session was returned.');
   }
   await clearPendingAuth();
   return result.data.session;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Haptics from 'expo-haptics';
 
 import { colors } from '@/ui/theme';
@@ -8,10 +9,12 @@ import { useAuthFlowStore } from './auth-flow-store';
 import { authFlowResumeStep, getPendingAuth } from './auth-recovery';
 import {
   AuthServiceError,
+  beginAppleSignIn,
   beginEmailConversion,
   beginEmailSignIn,
   claimUnclaimedAttempt,
   getSession,
+  isAppleSignInAvailable,
   isDevTestLoginEnabled,
   signInWithDevTestAccount,
   verifyEmailConversion,
@@ -45,6 +48,7 @@ export function SignupFlow({
   const reset = useAuthFlowStore((state) => state.reset);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [appleSignInAvailable, setAppleSignInAvailable] = useState(false);
   const [devLoginOpen, setDevLoginOpen] = useState(false);
   const [devEmail, setDevEmail] = useState('');
   const [devPassword, setDevPassword] = useState('');
@@ -55,6 +59,19 @@ export function SignupFlow({
 
   useEffect(() => {
     if (!visible) claimStartedForCompletionRef.current = false;
+  }, [visible]);
+
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'ios') {
+      return;
+    }
+    let cancelled = false;
+    void isAppleSignInAvailable().then((available) => {
+      if (!cancelled) setAppleSignInAvailable(available);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [visible]);
 
   useEffect(() => {
@@ -130,6 +147,17 @@ export function SignupFlow({
       // A sign-in that has nothing left to hand off (no take to claim and
       // upload) just returns to the app — no intermediate "account ready"
       // screen with Sign out / Delete account buttons.
+      if (!attempt) close();
+    });
+
+  const handleAppleSignIn = () =>
+    void run(async () => {
+      const session = await beginAppleSignIn();
+      // `null` means the user dismissed Apple's own sheet — not an error,
+      // and nothing in this screen's state needs to change for it.
+      if (!session) return;
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+      await finishSetup();
       if (!attempt) close();
     });
 
@@ -223,8 +251,22 @@ export function SignupFlow({
                     : 'Practice speaking with a saved Drop. Ready for your first Quick Read?'
                   : 'Sign in before recording so new Drops attach to your existing account.'}
               </Text>
-              <FlowButton label={isPostRecordingConversion ? 'Sign Up' : 'Create a new account'} onPress={() => setStep('email')} />
-              <FlowButton label="Sign In" onPress={() => setStep('sign_in_email')} secondary />
+              {appleSignInAvailable && (
+                <>
+                  <AppleAuthentication.AppleAuthenticationButton
+                    accessibilityLabel="Sign in with Apple"
+                    accessibilityRole="button"
+                    buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+                    buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+                    cornerRadius={12}
+                    onPress={handleAppleSignIn}
+                    style={styles.appleButton}
+                  />
+                  <Text style={styles.orDivider}>or</Text>
+                </>
+              )}
+              <FlowButton disabled={busy} label={isPostRecordingConversion ? 'Sign Up' : 'Create a new account'} onPress={() => setStep('email')} />
+              <FlowButton disabled={busy} label="Sign In" onPress={() => setStep('sign_in_email')} secondary />
             </>
           )}
 
@@ -310,5 +352,7 @@ const styles = StyleSheet.create({
   buttonText: { color: '#fffaf2', fontSize: 15, fontWeight: '900' },
   secondaryButtonText: { color: '#18332d' },
   disabled: { opacity: 0.45 },
+  appleButton: { height: 54, width: '100%' },
+  orDivider: { color: '#8a9690', fontSize: 13, fontWeight: '700', textAlign: 'center' },
   error: { backgroundColor: '#f8d8ca', borderRadius: 10, color: '#8c321e', fontSize: 14, lineHeight: 20, padding: 12 },
 });

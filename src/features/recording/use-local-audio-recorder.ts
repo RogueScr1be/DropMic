@@ -202,6 +202,20 @@ export function useLocalAudioRecorder(screenFocused: boolean) {
     await configureAutomaticAudioMode().catch(() => undefined);
   }, [player]);
 
+  // Unlike `play`, never resets to 0 or touches play/pause state — moves the
+  // already-loaded player to an arbitrary position whether it's currently
+  // playing or paused, for the post-record waveform's scrub gesture.
+  const seekToSeconds = useCallback(
+    async (seconds: number) => {
+      if (!lastPlayerUri.current) {
+        return;
+      }
+      const clamped = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
+      await player.seekTo(clamped);
+    },
+    [player],
+  );
+
   const stopPlayback = useCallback(async () => {
     if (!lastPlayerUri.current) {
       return;
@@ -353,6 +367,7 @@ export function useLocalAudioRecorder(screenFocused: boolean) {
     finalize,
     play,
     pausePlayback,
+    seekToSeconds,
     stopPlayback,
     deleteRecording: deleteRetainedRecording,
     discardTransientRecording,

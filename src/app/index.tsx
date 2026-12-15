@@ -1969,7 +1969,8 @@ function DropMicMainScreen() {
             ref={settingsButtonRef}
             settingsHidden={settingsHidden}
           />
-        )}>
+        )}
+        variant={USE_STAGE_MODE_V2 && (displayedPhase === 'recording' || displayedPhase === 'countdown') ? 'dark' : 'light'}>
         {(layout) => (
           <>
           {displayedPhase === 'age_gate' && (
@@ -2147,6 +2148,7 @@ function DropMicMainScreen() {
                 dispatch({ type: 'FAILURE', message: playError instanceof Error ? playError.message : 'Unable to play recording.' });
               })
             }
+            onSeek={(seconds) => void audio.seekToSeconds(seconds).catch(() => undefined)}
             onShare={shareSavedDrop}
             onShareError={setActionError}
             onRetry={() => void retryAttempt()}
@@ -2493,6 +2495,26 @@ function CountdownView({
   prompt: string;
   reducedMotion: boolean;
 }) {
+  // Stage Mode's countdown sits on AppShell's dark `variant` (see the
+  // call site below) — the same light-text treatment RecordingView already
+  // gives the stage screens it shares this phase's dark background with.
+  if (USE_STAGE_MODE_V2) {
+    return (
+      <View style={styles.stageSection}>
+        <Text style={styles.eyebrow}>GET SET</Text>
+        <StudioDigitTimer
+          color={colors.coral}
+          fontSize={138}
+          fontWeight="700"
+          reducedMotion={reducedMotion}
+          value={countdownNumber}
+        />
+        <Text accessibilityRole="header" style={styles.sectionTitleOnDark}>Find your first sentence.</Text>
+        <Text style={styles.centerPromptOnDark}>{prompt}</Text>
+        <ActionButton label="Cancel countdown" onDarkSurface onPress={onCancel} secondary />
+      </View>
+    );
+  }
   return (
     <View style={styles.centerSection}>
       <Text style={styles.eyebrow}>GET SET</Text>
@@ -2552,7 +2574,7 @@ function RecordingView({
         </View>
         <Text accessibilityRole="text" style={styles.stagePrompt}>{prompt}</Text>
         <StudioDigitTimer
-          color={finalSeconds ? colors.live : colors.inkStrong}
+          color={finalSeconds ? colors.live : colors.stageText}
           fontSize={78}
           fontWeight="700"
           reducedMotion={reducedMotion}
@@ -2570,6 +2592,7 @@ function RecordingView({
               disabled={cleanupPending}
               label="Resume"
               large
+              onDarkSurface
               onPress={onResume}
             />
             <HoldToCancel
@@ -2667,6 +2690,7 @@ function CompletionView({
   onDismiss,
   onPause,
   onPlay,
+  onSeek,
   onShare,
   onShareError,
   onRetry,
@@ -2689,6 +2713,7 @@ function CompletionView({
   onDismiss: () => void;
   onPause: () => void;
   onPlay: () => void;
+  onSeek: (seconds: number) => void;
   onShare: () => Promise<void>;
   onShareError: (message: string) => void;
   onRetry: () => void;
@@ -2742,6 +2767,7 @@ function CompletionView({
               isPlaying={isPlaybackPlaying}
               onPause={onPause}
               onPlay={onPlay}
+              onSeek={onSeek}
               positionSeconds={playbackPositionSeconds}
             />
           ) : (
@@ -2869,11 +2895,15 @@ const styles = StyleSheet.create({
   eyebrow: { color: colors.coral, ...typography.eyebrow },
   deleteIconFallback: { color: colors.muted, fontSize: 13, fontWeight: '700' },
   stageSection: { alignItems: 'center', gap: spacing.xl, justifyContent: 'center', paddingVertical: spacing.xxl },
-  stagePrompt: { color: colors.ink, fontFamily: typography.displayFamily, fontSize: 22, lineHeight: 28, textAlign: 'center' },
-  onAirPill: { alignItems: 'center', backgroundColor: colors.surfaceMuted, borderRadius: radii.pill, flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  // Stage Mode's own screen is dark (`colors.stage`, via AppShell's `variant="dark"`)
+  // — these read against that navy, not the app's usual cream.
+  stagePrompt: { color: colors.stageText, fontFamily: typography.displayFamily, fontSize: 22, lineHeight: 28, textAlign: 'center' },
+  onAirPill: { alignItems: 'center', backgroundColor: 'rgba(248,245,238,0.12)', borderRadius: radii.pill, flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
   onAirDot: { backgroundColor: colors.live, borderRadius: 4, height: 8, width: 8 },
-  onAirDotPaused: { backgroundColor: colors.muted },
-  onAirText: { color: colors.ink, ...typography.eyebrow },
+  onAirDotPaused: { backgroundColor: colors.stageText, opacity: 0.6 },
+  onAirText: { color: colors.stageText, ...typography.eyebrow },
+  sectionTitleOnDark: { color: colors.stageText, fontFamily: typography.displayFamily, ...typography.displayMedium },
+  centerPromptOnDark: { color: 'rgba(248,245,238,0.72)', fontFamily: typography.displayFamily, fontSize: 21, lineHeight: 29, maxWidth: 560, textAlign: 'center' },
   boardHousing: { backgroundColor: colors.boardChassis, borderRadius: 14, overflow: 'hidden' },
   boardBezelBar: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: spacing.md, paddingTop: spacing.sm },
   boardBezelLabel: { color: '#94A3B8', flexShrink: 1, ...typography.eyebrow },

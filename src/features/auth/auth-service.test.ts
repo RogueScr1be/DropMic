@@ -13,12 +13,27 @@ const mockSupabase: any = {
     verifyOtp: jest.fn(),
     signInWithOtp: jest.fn(),
     signOut: jest.fn(),
+    linkIdentity: jest.fn(),
   },
   from: jest.fn(),
   rpc: jest.fn(),
 };
 
 jest.mock('./auth-client', () => ({ isSupabaseConfigured: true, supabase: mockSupabase }));
+
+const mockAppleSignInAsync = jest.fn<(options: unknown) => Promise<any>>();
+const mockAppleIsAvailableAsync = jest.fn<() => Promise<boolean>>();
+jest.mock('expo-apple-authentication', () => ({
+  AppleAuthenticationScope: { EMAIL: 1, FULL_NAME: 0 },
+  isAvailableAsync: () => mockAppleIsAvailableAsync(),
+  signInAsync: (options: unknown) => mockAppleSignInAsync(options),
+}));
+
+jest.mock('expo-crypto', () => ({
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+  digestStringAsync: jest.fn<() => Promise<string>>().mockResolvedValue('hashed-nonce'),
+  randomUUID: jest.fn<() => string>().mockReturnValue('raw-nonce'),
+}));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 // The mocked client must be loaded after the module mock is registered.
@@ -38,6 +53,9 @@ describe('auth service', () => {
     mockSupabase.auth.verifyOtp.mockResolvedValue({ data: { session: mockSession }, error: null });
     mockSupabase.auth.signInWithOtp.mockResolvedValue({ data: {}, error: null });
     mockSupabase.auth.signOut.mockResolvedValue({ error: null });
+    mockSupabase.auth.linkIdentity.mockResolvedValue({ data: { session: mockSession, user: mockSession.user }, error: null });
+    mockAppleIsAvailableAsync.mockResolvedValue(true);
+    mockAppleSignInAsync.mockResolvedValue({ identityToken: 'apple-identity-token' });
     mockSupabase.rpc.mockResolvedValue({ data: null, error: null });
     mockSupabase.from.mockImplementation(() => ({
       upsert: jest.fn<() => { select: () => { single: () => Promise<any> } }>().mockReturnValue({
@@ -64,6 +82,70 @@ describe('auth service', () => {
     expect(mockSupabase.auth.updateUser).toHaveBeenCalledWith({ email: 'person@example.com' });
     expect(mockSupabase.auth.verifyOtp).toHaveBeenCalledWith({ email: 'person@example.com', token: '123456', type: 'email_change' });
     await expect(getPendingAuth()).resolves.toBeNull();
+  });
+
+  describe('Sign in with Apple', () => {
+    it('reports availability from the native module, swallowing an exception as unavailable', async () => {
+      await expect(authService.isAppleSignInAvailable()).resolves.toBe(true);
+      mockAppleIsAvailableAsync.mockResolvedValueOnce(false);
+      await expect(authService.isAppleSignInAvailable()).resolves.toBe(false);
+      mockAppleIsAvailableAsync.mockRejectedValueOnce(new Error('not on this platform'));
+      await expect(authService.isAppleSignInAvailable()).resolves.toBe(false);
+    });
+
+    it('links the current anonymous session to the Apple identity using a hashed/raw nonce pair', async () => {
+      await expect(authService.beginAppleSignIn()).resolves.toEqual(mockSession);
+
+      expect(mockSupabase.auth.signInAnonymously).not.toHaveBeenCalled();
+      expect(mockAppleSignInAsync).toHaveBeenCalledWith(expect.objectContaining({ nonce: 'hashed-nonce' }));
+      expect(mockSupabase.auth.linkIdentity).toHaveBeenCalledWith({
+        nonce: 'raw-nonce',
+        provider: 'apple',
+        token: 'apple-identity-token',
+      });
+    });
+
+    it('creates an anonymous session first when none exists yet', async () => {
+      mockSupabase.auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: null });
+
+      await authService.beginAppleSignIn();
+
+      expect(mockSupabase.auth.signInAnonymously).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns null without throwing when the user dismisses the Apple sheet', async () => {
+      mockAppleSignInAsync.mockRejectedValueOnce({ code: 'ERR_REQUEST_CANCELED' });
+
+      await expect(authService.beginAppleSignIn()).resolves.toBeNull();
+      expect(mockSupabase.auth.linkIdentity).not.toHaveBeenCalled();
+    });
+
+    it('translates any other native failure into a generic retry message', async () => {
+      mockAppleSignInAsync.mockRejectedValueOnce(new Error('ASAuthorizationError 1000'));
+
+      await expect(authService.beginAppleSignIn()).rejects.toThrow('not completed');
+    });
+
+    it('rejects when Apple returns no identity token', async () => {
+      mockAppleSignInAsync.mockResolvedValueOnce({ identityToken: null });
+
+      await expect(authService.beginAppleSignIn()).rejects.toThrow('did not return a sign-in token');
+      expect(mockSupabase.auth.linkIdentity).not.toHaveBeenCalled();
+    });
+
+    it('surfaces a Supabase link conflict (e.g. identity already linked elsewhere) as an error', async () => {
+      mockSupabase.auth.linkIdentity.mockResolvedValueOnce({ data: { session: null, user: null }, error: { message: 'Identity is already linked to another user' } });
+
+      await expect(authService.beginAppleSignIn()).rejects.toThrow('already linked');
+    });
+
+    it('clears any pending email-auth state once Apple sign-in succeeds', async () => {
+      await savePendingAuth({ intent: 'existing-sign-in', email: 'stale@example.com', createdAt: 1000 });
+
+      await authService.beginAppleSignIn();
+
+      await expect(getPendingAuth()).resolves.toBeNull();
+    });
   });
 
   it('rejects an email conversion that returns a different owner UUID', async () => {

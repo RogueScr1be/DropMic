@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { responsiveLayout } from '@/ui/responsive';
 import { colors, minimumTouchTarget, radii, spacing, typography } from '@/ui/theme';
 import { SolariTickerRow } from './SolariTickerRow';
 import { useReducedMotion } from './use-reduced-motion';
@@ -71,7 +73,14 @@ export function WelcomeScreen({
 }: WelcomeScreenProps) {
   const reducedMotion = useReducedMotion();
   const [buttonScale] = useState(() => new Animated.Value(1));
-  const { height: windowHeight } = useWindowDimensions();
+  const { fontScale, height: windowHeight, width: windowWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  // `HERO_TOP_FRACTION * windowHeight` plus an unbounded `space-between` gap
+  // (below) is tuned for phone aspect ratios — on an iPad's far-squarer
+  // screen the same fraction pushes the hero a third of the way down and
+  // leaves an enormous dead gap before the bottom section. Tablet gets its
+  // own centered, width-capped layout instead; phone is untouched.
+  const layout = responsiveLayout({ fontScale, height: windowHeight, insets, width: windowWidth });
 
   // Reduced Motion renders the final, settled layout immediately — no hold, no
   // staged pops, no hero bump — matching every other animation in this codebase.
@@ -113,51 +122,69 @@ export function WelcomeScreen({
   // the screen (see `content` below); this is the extra downward offset needed
   // to make it APPEAR vertically centered before anything else has appeared,
   // computed from its own measured height rather than a guessed constant.
-  const heroCenterOffset = heroHeight === null ? 0 : Math.max(0, HERO_TOP_FRACTION * windowHeight - heroHeight / 2);
+  // On tablet the whole group is already vertically centered as a flex
+  // column (see `contentTablet` below), so there's no pre-settle offset to
+  // bump away from.
+  const heroCenterOffset =
+    layout.isTablet || heroHeight === null ? 0 : Math.max(0, HERO_TOP_FRACTION * windowHeight - heroHeight / 2);
   const heroTranslateY = heroBump.interpolate({ inputRange: [0, 1], outputRange: [heroCenterOffset, 0] });
   const popScale = (reveal: Animated.Value) => reveal.interpolate({ inputRange: [0, 1], outputRange: [ENTRANCE_POP_FROM_SCALE, 1] });
   const popStyle = (reveal: Animated.Value) => ({ opacity: reveal, transform: [{ scale: popScale(reveal) }] });
 
-  return (
-    <View style={styles.root}>
-      <View style={[styles.content, { paddingTop: windowHeight * HERO_TOP_FRACTION }]}>
-        <Animated.View onLayout={handleHeroLayout} style={[styles.topSection, { transform: [{ translateY: heroTranslateY }] }]} testID="welcome-hero">
-          <Text accessibilityRole="header" style={styles.headline}>Better</Text>
-          <SolariTickerRow compact isScreenFocused={isScreenFocused} reducedMotion={reducedMotion} words={WELCOME_TICKER_WORDS} />
-        </Animated.View>
+  const heroGroup = (
+    <>
+      <Animated.View onLayout={handleHeroLayout} style={[styles.topSection, { transform: [{ translateY: heroTranslateY }] }]} testID="welcome-hero">
+        <Text accessibilityRole="header" style={styles.headline}>Better</Text>
+        <SolariTickerRow compact isScreenFocused={isScreenFocused} reducedMotion={reducedMotion} words={WELCOME_TICKER_WORDS} />
+      </Animated.View>
 
-        <View style={styles.bottomSection}>
-          <Animated.Text style={[styles.appTitle, popStyle(dropMicReveal)]}>DropMic</Animated.Text>
-          <Animated.Text style={[styles.supportingLine, popStyle(subtitleReveal)]}>{supportingLine}</Animated.Text>
-          {errorMessage && (
-            <Text accessibilityRole="alert" style={styles.errorText}>{errorMessage}</Text>
-          )}
-          <Animated.View style={{ alignSelf: 'stretch', opacity: ctaReveal, transform: [{ scale: popScale(ctaReveal) }, { scale: buttonScale }] }}>
-            <Pressable
-              accessibilityLabel="Start"
-              accessibilityRole="button"
-              hitSlop={spacing.sm}
-              onPress={onStart}
-              onPressIn={() => {
-                Animated.timing(buttonScale, {
-                  toValue: BUTTON_PRESS_IN_SCALE,
-                  duration: BUTTON_PRESS_IN_DURATION_MS,
-                  useNativeDriver: true,
-                }).start();
-              }}
-              onPressOut={() => {
-                Animated.timing(buttonScale, {
-                  toValue: 1,
-                  duration: BUTTON_PRESS_OUT_DURATION_MS,
-                  useNativeDriver: true,
-                }).start();
-              }}
-              style={styles.startButton}>
-              <Text style={styles.startButtonLabel}>Start</Text>
-            </Pressable>
-          </Animated.View>
+      <View style={styles.bottomSection}>
+        <Animated.Text style={[styles.appTitle, popStyle(dropMicReveal)]}>DropMic</Animated.Text>
+        <Animated.Text style={[styles.supportingLine, popStyle(subtitleReveal)]}>{supportingLine}</Animated.Text>
+        {errorMessage && (
+          <Text accessibilityRole="alert" style={styles.errorText}>{errorMessage}</Text>
+        )}
+        <Animated.View style={{ alignSelf: 'stretch', opacity: ctaReveal, transform: [{ scale: popScale(ctaReveal) }, { scale: buttonScale }] }}>
+          <Pressable
+            accessibilityLabel="Start"
+            accessibilityRole="button"
+            hitSlop={spacing.sm}
+            onPress={onStart}
+            onPressIn={() => {
+              Animated.timing(buttonScale, {
+                toValue: BUTTON_PRESS_IN_SCALE,
+                duration: BUTTON_PRESS_IN_DURATION_MS,
+                useNativeDriver: true,
+              }).start();
+            }}
+            onPressOut={() => {
+              Animated.timing(buttonScale, {
+                toValue: 1,
+                duration: BUTTON_PRESS_OUT_DURATION_MS,
+                useNativeDriver: true,
+              }).start();
+            }}
+            style={styles.startButton}>
+            <Text style={styles.startButtonLabel}>Start</Text>
+          </Pressable>
+        </Animated.View>
+      </View>
+    </>
+  );
+
+  if (layout.isTablet) {
+    return (
+      <View style={styles.root}>
+        <View style={styles.contentTablet}>
+          <View style={[styles.tabletColumn, { maxWidth: layout.contentMaxWidth }]} testID="welcome-tablet-column">{heroGroup}</View>
         </View>
       </View>
+    );
+  }
+
+  return (
+    <View style={styles.root}>
+      <View style={[styles.content, { paddingTop: windowHeight * HERO_TOP_FRACTION }]}>{heroGroup}</View>
     </View>
   );
 }
@@ -174,6 +201,18 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingBottom: spacing.xxxl,
     paddingHorizontal: spacing.xxl,
+  },
+  // Tablet: centered as one group, bounded gap between hero and bottom
+  // section — never the phone layout's unbounded `space-between` stretch.
+  contentTablet: {
+    alignItems: 'center',
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xxl,
+  },
+  tabletColumn: {
+    gap: spacing.jumbo * 2,
+    width: '100%',
   },
   topSection: {
     alignItems: 'flex-start',

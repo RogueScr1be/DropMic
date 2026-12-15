@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { downsampleLevels, formatPlaybackTime, neutralBars, playedBarCount } from './take-waveform';
+import { downsampleLevels, formatPlaybackTime, neutralBars, playedBarCount, secondsForFraction } from './take-waveform';
 
 describe('take waveform', () => {
   it('averages levels into a fixed bucket count', () => {
@@ -26,6 +26,16 @@ describe('take waveform', () => {
     expect(playedBarCount(15, 30, 36)).toBe(18);
     expect(playedBarCount(31, 30, 36)).toBe(36);
     expect(playedBarCount(5, 0, 36)).toBe(0);
+  });
+
+  it('resolves a drag fraction to clamped seconds', () => {
+    expect(secondsForFraction(0, 30)).toBe(0);
+    expect(secondsForFraction(0.5, 30)).toBe(15);
+    expect(secondsForFraction(1, 30)).toBe(30);
+    expect(secondsForFraction(-0.2, 30)).toBe(0);
+    expect(secondsForFraction(1.2, 30)).toBe(30);
+    expect(secondsForFraction(0.5, 0)).toBe(0);
+    expect(secondsForFraction(Number.NaN, 30)).toBe(0);
   });
 
   it('formats m:ss safely', () => {
