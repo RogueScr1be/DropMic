@@ -122,6 +122,19 @@ function hasRepeatedFourWordPhrase(transcript: string): boolean {
   return false;
 }
 
+/**
+ * Named (not inline) so the client can tell "a specific weakness was
+ * verified" apart from "nothing could be verified this time" without the
+ * server adding a new response field — comparing `nextDrill` against this
+ * exact string is how `src/features/quick-read/practice-fix.ts` decides
+ * whether to offer the free "Practice this fix" continuation. Changing this
+ * string's wording without also updating that comparison would silently
+ * break that feature.
+ */
+export const UNVERIFIED_FIX_DRILL = 'On your next Drop, add one useful counterpoint and connect it to your main point.';
+export const UNVERIFIED_STRENGTH_TEXT = 'No specific strength was verified for this read. Your saved Drop is available to practice again.';
+export const UNVERIFIED_IMPROVEMENT_TEXT = 'No specific improvement was verified for this read. Try one new challenge on your next Drop.';
+
 export function summarizeRubric(assessment: RubricAssessment, transcript = '') {
   const scores = Object.fromEntries(RUBRIC_CRITERION_IDS.map((id) => [id, assessment[id].score])) as RubricScoreMap;
   const dimensionScores = calculateRubricDimensionScores(scores);
@@ -152,12 +165,12 @@ export function summarizeRubric(assessment: RubricAssessment, transcript = '') {
     fixCriterion: selectedFix,
     strength: scores[strength] === 2
       ? RUBRIC_ANCHORS[strength].two
-      : 'No specific strength was verified for this read. Your saved Drop is available to practice again.',
+      : UNVERIFIED_STRENGTH_TEXT,
     improvement: selectedFix
       ? RUBRIC_ANCHORS[selectedFix][scores[selectedFix] === 0 ? 'zero' : 'one']
-      : 'No specific improvement was verified for this read. Try one new challenge on your next Drop.',
+      : UNVERIFIED_IMPROVEMENT_TEXT,
     nextDrill: selectedFix
       ? RUBRIC_DRILLS[selectedFix]
-      : GENERIC_FALLBACK_NEXT_DRILL,
+      : UNVERIFIED_FIX_DRILL,
   };
 }

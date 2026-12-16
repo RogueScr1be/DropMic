@@ -153,6 +153,8 @@ describe('QuickReadFlow backend and owner boundary', () => {
       renderer = create(React.createElement(QuickReadFlow, { ...props(), autoStart: true }));
       await Promise.resolve();
     });
+    act(() => { renderer.root.findAll((node) => String(node.type) === 'Modal')[0].props.onShow(); });
+    await act(async () => { await Promise.resolve(); });
 
     expect(mockedStart).not.toHaveBeenCalled();
     expect(renderer.root.findByProps({ accessibilityLabel: 'Quick Read paused safely.' })).toBeTruthy();

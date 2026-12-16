@@ -5,6 +5,8 @@ import type { TakeIdentity } from '@/features/quick-read/attempt-identity';
 const KEY = '@micdrop/auth/pending-quick-read';
 const MAX_AGE_MS = 20 * 60 * 1000;
 
+export type AuthClaimPath = 'anonymous_conversion' | 'existing_sign_in' | null;
+
 export type PendingQuickReadIntent = TakeIdentity & {
   createdAt: number;
   localAudioUri: string;
@@ -53,13 +55,14 @@ export function canResumeQuickReadAfterAuth(input: {
   claimedAttemptId: string;
   claimedOwnerId: string;
   sessionOwnerId: string | null;
+  authPath?: AuthClaimPath;
 }) {
   return Boolean(
     input.intent &&
     input.intent.clientAttemptId === input.currentIdentity.clientAttemptId &&
     input.intent.quickReadIdempotencyKey === input.currentIdentity.quickReadIdempotencyKey &&
     input.intent.localAudioUri === input.localAudioUri &&
-    (input.intent.preAuthOwnerId === null || input.intent.preAuthOwnerId === input.claimedOwnerId) &&
+    (input.intent.preAuthOwnerId === null || input.intent.preAuthOwnerId === input.claimedOwnerId || input.authPath === 'existing_sign_in') &&
     input.currentAttemptId === input.intent.clientAttemptId &&
     input.recordingCompleted &&
     input.localAudioUri &&

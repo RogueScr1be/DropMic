@@ -85,6 +85,16 @@ describe('DropMic rubric contract', () => {
     expect(parsed.evidence.main_message.reasonCode).toBe('none');
   });
 
+  it('replays saved v1 evaluations after prompt v2 without rewriting their provenance', () => {
+    const parsed = parseFeedbackResponse(providerResponse(validAssessment()), transcript);
+    if (!parsed.ok) throw new Error('Expected a valid evaluation');
+    expect(parsed.result.evaluatorPromptVersion).toBe('dropmic-quick-read-prompt-v2');
+    const historical = { ...parsed.result, evaluatorPromptVersion: 'dropmic-quick-read-prompt-v1' };
+    expect(parseQuickReadResult(historical)?.evaluatorPromptVersion).toBe('dropmic-quick-read-prompt-v1');
+    expect(parseQuickReadResult(parsed.result)?.evaluatorPromptVersion).toBe('dropmic-quick-read-prompt-v2');
+    expect(parseQuickReadResult({ ...historical, evaluatorPromptVersion: 'unknown-prompt' })).toBeNull();
+  });
+
   it('derives reason codes from server anchors, not provider text', () => {
     const criteria = validAssessment();
     criteria.relevant_content = { score: 0, evidence: transcript, rationale: 'You move to a detail that does not serve the point.', reasonCode: 'none' };
@@ -379,17 +389,19 @@ describe('DropMic rubric contract', () => {
     expect(JSON.stringify(rejected)).not.toContain('PRIVATE_');
   });
 
-  it('withholds a score rather than fabricating a strength when every check has zero evidence', () => {
+  it('classifies an assessable all-zero answer as task not met without showing an overall score', () => {
     const allZero = Object.fromEntries(RUBRIC_CRITERION_IDS.map((id) => [id, {
       score: 0,
       evidence: transcript,
       rationale: 'You do not show this behavior in the response.',
       reasonCode: RUBRIC_ANCHORS[id].reasons[0],
     }]));
-    expect(parseFeedbackResponse(providerResponse(allZero), transcript)).toMatchObject({
-      ok: false,
-      code: 'unscorable_evaluation',
-      diagnostics: { field: 'output', reason: 'unscorable' },
+    const parsed = parseFeedbackResponse(providerResponse(allZero), transcript);
+    expect(parsed).toMatchObject({ ok: true, result: { taskMet: false } });
+    if (!parsed.ok) return;
+    expect(shapeQuickReadResponse(parsed.result, 'legacy')).toEqual({ status: 'failed', error: 'task_not_met' });
+    expect(shapeQuickReadResponse(parsed.result, 'dropmic-rubric-v2')).toMatchObject({
+      status: 'completed', result: { taskMet: false, strength: expect.stringContaining('No specific strength was verified') },
     });
   });
 
