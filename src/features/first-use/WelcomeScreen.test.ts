@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, Animated } from 'react-native';
+import { AccessibilityInfo, Animated, Dimensions, StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -9,6 +9,14 @@ import { minimumTouchTarget } from '@/ui/theme';
 // WelcomeScreen's ticker now reuses SolariBoard's own stepping math, which pulls in
 // solari-sound (and, transitively, expo-audio) — mocked the same way SolariBoard's
 // own test file mocks it.
+// The classic suite below runs with the Welcome V2 flag off; the V2 suites switch it on.
+const mockWelcomeFlag = { on: false };
+jest.mock('@/config/feature-flags', () => {
+  const flags = { ...(jest.requireActual('@/config/feature-flags') as object) };
+  Object.defineProperty(flags, 'USE_WELCOME_V2', { enumerable: true, get: () => mockWelcomeFlag.on });
+  return flags;
+});
+
 jest.mock('@/features/solari/solari-sound', () => ({ useClackSound: () => () => undefined, tapSolariHaptic: () => undefined }));
 
 // WelcomeScreen renders SolariTickerRow, which schedules a real setInterval
@@ -36,7 +44,15 @@ function render(props: Partial<React.ComponentProps<typeof WelcomeScreen>> = {})
   return tree;
 }
 
+function setWindow(width: number, height: number) {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ fontScale: 1, height, scale: 2, width });
+}
+
 beforeEach(() => {
+  // The classic suite below is the phone layout; iPad (V2) tests set their own window.
+  mockWelcomeFlag.on = false;
+  setWindow(390, 844);
+  jest.spyOn(Animated, 'spring').mockReturnValue({ start: jest.fn(), stop: jest.fn() } as unknown as ReturnType<typeof Animated.spring>);
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
   jest.spyOn(AccessibilityInfo, 'addEventListener').mockReturnValue({ remove: jest.fn() } as unknown as ReturnType<typeof AccessibilityInfo.addEventListener>);
   stubTiming();
@@ -191,5 +207,37 @@ describe('WelcomeScreen', () => {
 
       expect(sequence.stop).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('Welcome stage V2 (USE_WELCOME_V2)', () => {
+  beforeEach(() => { mockWelcomeFlag.on = true; });
+
+  it('iPad: stage with a recessed housing and a Start button capped at 400x64', () => {
+    setWindow(820, 1180);
+    const tree = render();
+    expect(tree.root.findAllByProps({ testID: 'welcome-stage-v2' }).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByProps({ testID: 'welcome-housing' })[0]).toBeDefined();
+    const flat = StyleSheet.flatten(tree.root.findAllByProps({ testID: 'welcome-start' })[0].props.style);
+    expect(flat.width).toBe(400);
+    expect(flat.height).toBe(64);
+  });
+
+  it('iPhone: full-stage-width Start at 58pt, and Start is tappable immediately', () => {
+    setWindow(393, 852);
+    const onStart = jest.fn();
+    const tree = render({ onStart });
+    const start = tree.root.findAllByProps({ testID: 'welcome-start' })[0];
+    const flat = StyleSheet.flatten(start.props.style);
+    expect(flat.width).toBe(353);
+    expect(flat.height).toBe(58);
+    act(() => { start.props.onPress(); });
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('flag off restores the classic layout', () => {
+    mockWelcomeFlag.on = false;
+    setWindow(820, 1180);
+    expect(render().root.findAllByProps({ testID: 'welcome-stage-v2' })).toHaveLength(0);
   });
 });

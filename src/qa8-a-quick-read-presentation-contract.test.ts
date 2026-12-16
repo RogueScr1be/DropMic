@@ -14,7 +14,7 @@ describe('QA8A Quick Read presentation contract', () => {
     // startQuickReadFromCompletion guard — same single entry point, relocated.
     expect(appSource).toContain('await openQuickRead();');
     expect(appSource).toContain('const startQuickReadFromCompletion = useCallback(async () => {');
-    expect(appSource).toContain('label={quickReadStarting ? \'Starting Quick Read…\' : \'Upload & get my Quick Read\'}');
+    expect(appSource).toContain('label={quickReadStarting ? \'Starting Quick Read…\' : \'Get My Quick Read\'}');
     expect(appSource).toContain('setQuickReadAutoStart(true)');
     expect(appSource).toContain('autoStart={quickReadAutoStart}');
     expect(quickReadSource).toContain('autoStart = false');

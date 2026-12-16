@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors, radii, spacing } from '@/ui/theme';
+import { HoldToCancelLiquidFill } from './HoldToCancelLiquidFill';
+
+const SUPPORTS_SKIA_ACCENTS = Platform.OS !== 'web';
 
 export const HOLD_TO_CANCEL_MS = 1_500;
 
 type HoldToCancelProps = {
   disabled?: boolean;
+  /** Lighter border and label for the dark Stage Mode backdrop, where the danger red alone is too low-contrast. */
+  onDarkSurface?: boolean;
   onCancel: () => void;
   onHoldStart?: () => void;
   onHoldRelease?: () => void;
@@ -16,6 +21,7 @@ type HoldToCancelProps = {
 export function HoldToCancel({
   disabled = false,
   onCancel,
+  onDarkSurface = false,
   onHoldRelease,
   onHoldStart,
   reducedMotion,
@@ -107,9 +113,12 @@ export function HoldToCancel({
         onPressIn={beginHold}
         onPressOut={releaseHold}
         onResponderTerminate={releaseHold}
-        style={[styles.holdButton, holding && styles.holdingButton, disabled && styles.disabled]}
+        style={[styles.holdButton, holding && styles.holdingButton, disabled && styles.disabled, onDarkSurface && styles.holdButtonOnDark]}
         testID="hold-to-cancel">
-        {showFill && (
+        {showFill && SUPPORTS_SKIA_ACCENTS && (
+          <HoldToCancelLiquidFill progress={progress} testID="hold-to-cancel-progress" />
+        )}
+        {showFill && !SUPPORTS_SKIA_ACCENTS && (
           <View
             pointerEvents="none"
             style={[styles.fillTrack, { width: `${Math.round(progress * 100)}%` }]}
@@ -118,11 +127,12 @@ export function HoldToCancel({
             {/* A small brighter cap riding the fill's leading edge — the
                 "glowing fill growing left-to-right inside the pill" look,
                 in the app's own danger-red palette rather than the
-                reference's color. */}
+                reference's color. Web has no Skia in this app, so it keeps
+                this flat version instead of the liquid wave. */}
             <View style={styles.fillGlowCap} />
           </View>
         )}
-        <Text style={[styles.holdLabel, holding && styles.holdLabelHolding]}>{holding ? 'Keep holding to cancel' : 'Hold to Cancel'}</Text>
+        <Text style={[styles.holdLabel, onDarkSurface && styles.holdLabelOnDark, holding && styles.holdLabelHolding]}>{holding ? 'Keep holding to cancel' : 'Hold to Cancel'}</Text>
       </Pressable>
     </View>
   );
@@ -146,6 +156,8 @@ const styles = StyleSheet.create({
   // across on top of it as the hold progresses.
   holdingButton: { backgroundColor: colors.danger },
   holdLabel: { color: colors.danger, fontSize: 15, fontWeight: '800', textAlign: 'center' },
+  holdButtonOnDark: { borderColor: colors.dangerSoft },
+  holdLabelOnDark: { color: colors.dangerSoft },
   holdLabelHolding: { color: colors.white },
   fillTrack: { bottom: 0, left: 0, position: 'absolute', top: 0 },
   fillBase: { backgroundColor: colors.danger, height: '100%', width: '100%' },

@@ -86,7 +86,11 @@ export type SolariTickerRowProps = {
   compact?: boolean;
   /** Paused (alongside backgrounding and reduced motion) while the screen holding this row isn't focused. Defaults to true for standalone use outside a routed screen. */
   isScreenFocused?: boolean;
+  /** Explicit tile geometry (iPad Welcome stage); overrides the default and compact sizes. */
+  tileSize?: SolariTickerTileSize;
 };
+
+export type SolariTickerTileSize = { fontSize: number; gap: number; height: number; width: number };
 
 export function SolariTickerRow({
   words,
@@ -94,6 +98,7 @@ export function SolariTickerRow({
   reducedMotion,
   compact,
   isScreenFocused = true,
+  tileSize,
 }: SolariTickerRowProps) {
   const columnCount = useMemo(() => words.reduce((max, word) => Math.max(max, word.length), 1), [words]);
   const [index, setIndex] = useState(0);
@@ -172,7 +177,7 @@ export function SolariTickerRow({
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={styles.panel}>
-      <View accessibilityLabel={tickerAccessibilitySummary(words)} accessibilityRole="text" style={styles.row}>
+      <View accessibilityLabel={tickerAccessibilitySummary(words)} accessibilityRole="text" style={[styles.row, tileSize && { gap: tileSize.gap }]}>
         {Array.from({ length: columnCount }, (_, column) => {
           const steps = stepsPerColumn[column];
           const character = targetChars[column] ?? ' ';
@@ -185,6 +190,7 @@ export function SolariTickerRow({
               key={column}
               next={sequence ? sequence[step + 1] : null}
               phase={phase}
+              tileSize={tileSize}
               testID={`solari-ticker-tile-${column}`}
             />
           );
@@ -200,6 +206,7 @@ type TickerTileProps = {
   next: string | null;
   phase: Animated.Value;
   testID: string;
+  tileSize?: SolariTickerTileSize;
 };
 
 const TICKER_TILE_WIDTH = 28;
@@ -207,10 +214,10 @@ const TICKER_TILE_WIDTH_COMPACT = 26;
 const TICKER_TILE_HEIGHT = 44;
 const TICKER_TILE_HEIGHT_COMPACT = 40;
 
-function TickerTile({ compact, current, next, phase, testID }: TickerTileProps) {
-  const characterStyle = [styles.character, compact && styles.characterCompact];
-  const cellStyle = [styles.cell, compact && styles.cellCompact];
-  const height = compact ? TICKER_TILE_HEIGHT_COMPACT : TICKER_TILE_HEIGHT;
+function TickerTile({ compact, current, next, phase, testID, tileSize }: TickerTileProps) {
+  const characterStyle = [styles.character, compact && styles.characterCompact, tileSize && { fontSize: tileSize.fontSize }];
+  const cellStyle = [styles.cell, compact && styles.cellCompact, tileSize && { height: tileSize.height, width: tileSize.width }];
+  const height = tileSize ? tileSize.height : compact ? TICKER_TILE_HEIGHT_COMPACT : TICKER_TILE_HEIGHT;
 
   if (next === null) {
     return (

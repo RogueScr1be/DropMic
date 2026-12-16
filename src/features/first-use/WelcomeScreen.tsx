@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 
 import { colors, minimumTouchTarget, radii, spacing, typography } from '@/ui/theme';
+import { USE_WELCOME_V2 } from '@/config/feature-flags';
 import { SolariTickerRow } from './SolariTickerRow';
+import { WelcomeStageV2 } from './WelcomeStageV2';
 import { useReducedMotion } from './use-reduced-motion';
 
 /**
@@ -63,7 +65,15 @@ export type WelcomeScreenProps = {
   errorMessage?: string | null;
 };
 
-export function WelcomeScreen({
+/** The Welcome stage (iPad and iPhone profiles) is behind `USE_WELCOME_V2`; flag off restores the classic layout. */
+export function WelcomeScreen(props: WelcomeScreenProps) {
+  if (USE_WELCOME_V2) {
+    return <WelcomeStageV2 {...props} words={WELCOME_TICKER_WORDS} />;
+  }
+  return <ClassicWelcomeScreen {...props} />;
+}
+
+function ClassicWelcomeScreen({
   onStart,
   supportingLine = 'Say It With Your Chest.',
   isScreenFocused = true,
@@ -71,7 +81,10 @@ export function WelcomeScreen({
 }: WelcomeScreenProps) {
   const reducedMotion = useReducedMotion();
   const [buttonScale] = useState(() => new Animated.Value(1));
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
+  // On iPad the phone layout (hero at 25% of height, CTA pinned to the bottom) leaves a huge
+  // dead gap, so tablets get a centered, width-capped column instead.
+  const isTablet = Math.min(windowWidth, windowHeight) >= 600;
 
   // Reduced Motion renders the final, settled layout immediately — no hold, no
   // staged pops, no hero bump — matching every other animation in this codebase.
@@ -113,14 +126,14 @@ export function WelcomeScreen({
   // the screen (see `content` below); this is the extra downward offset needed
   // to make it APPEAR vertically centered before anything else has appeared,
   // computed from its own measured height rather than a guessed constant.
-  const heroCenterOffset = heroHeight === null ? 0 : Math.max(0, HERO_TOP_FRACTION * windowHeight - heroHeight / 2);
+  const heroCenterOffset = heroHeight === null || isTablet ? 0 : Math.max(0, HERO_TOP_FRACTION * windowHeight - heroHeight / 2);
   const heroTranslateY = heroBump.interpolate({ inputRange: [0, 1], outputRange: [heroCenterOffset, 0] });
   const popScale = (reveal: Animated.Value) => reveal.interpolate({ inputRange: [0, 1], outputRange: [ENTRANCE_POP_FROM_SCALE, 1] });
   const popStyle = (reveal: Animated.Value) => ({ opacity: reveal, transform: [{ scale: popScale(reveal) }] });
 
   return (
     <View style={styles.root}>
-      <View style={[styles.content, { paddingTop: windowHeight * HERO_TOP_FRACTION }]}>
+      <View style={[styles.content, isTablet ? styles.contentTablet : { paddingTop: windowHeight * HERO_TOP_FRACTION }]}>
         <Animated.View onLayout={handleHeroLayout} style={[styles.topSection, { transform: [{ translateY: heroTranslateY }] }]} testID="welcome-hero">
           <Text accessibilityRole="header" style={styles.headline}>Better</Text>
           <SolariTickerRow compact isScreenFocused={isScreenFocused} reducedMotion={reducedMotion} words={WELCOME_TICKER_WORDS} />
@@ -174,6 +187,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingBottom: spacing.xxxl,
     paddingHorizontal: spacing.xxl,
+  },
+  contentTablet: {
+    alignSelf: 'center',
+    gap: spacing.xxxl,
+    justifyContent: 'center',
+    maxWidth: 560,
+    width: '100%',
   },
   topSection: {
     alignItems: 'flex-start',

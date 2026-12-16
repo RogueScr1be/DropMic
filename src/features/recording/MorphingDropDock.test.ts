@@ -44,6 +44,8 @@ describe('dockWidthForMode / dockRadiusForMode', () => {
     expect(dockWidthForMode('idle', 390)).toBe(72);
     expect(dockWidthForMode('recording', 390)).toBe(390 - 32);
     expect(dockWidthForMode('review', 390)).toBe(390 - 32);
+    expect(dockWidthForMode('cta', 1024)).toBe(560);
+    expect(dockWidthForMode('recording', 820)).toBe(560);
   });
 
   it('is a pill radius in idle, a softer rounded-rect radius otherwise', () => {
@@ -104,6 +106,23 @@ describe('MorphingDropDock', () => {
     const timing = stubTiming();
     render({ reducedMotionOverride: true });
     expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ duration: 0 }));
+  });
+
+  it('is fully opaque and touchable by default', () => {
+    const timing = stubTiming();
+    render({ mode: 'idle' });
+    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 1 }));
+  });
+
+  it('fades out (and stops taking touches) when visible becomes false, and back in when it becomes true again', () => {
+    const timing = stubTiming();
+    const tree = render({ mode: 'recording', visible: true });
+
+    act(() => { tree.update(React.createElement(MorphingDropDock, { mode: 'recording', reducedMotionOverride: false, visible: false })); });
+    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 0 }));
+
+    act(() => { tree.update(React.createElement(MorphingDropDock, { mode: 'recording', reducedMotionOverride: false, visible: true })); });
+    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 1 }));
   });
 
   it('defaults to the shared reduced-motion hook when no override is supplied', () => {

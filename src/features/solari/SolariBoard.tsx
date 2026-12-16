@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useState } from 'react';
 import { Animated, AppState, Easing, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { createCompletionGate, shouldAnimateSolari } from '@/features/first-use/first-use-flow';
-import { colors, radii, spacing } from '@/ui/theme';
+import { colors, spacing } from '@/ui/theme';
 import { tapSolariHaptic, useClackSound } from './solari-sound';
 
 type SolariBoardProps = {
@@ -359,10 +359,13 @@ function FlapHalf({ character, half, height, style }: {
 const styles = StyleSheet.create({
   board: {
     alignSelf: 'stretch',
-    backgroundColor: colors.background,
-    borderRadius: radii.lg,
+    // A solid recessed chassis, darker than the tiles themselves, so no page
+    // background shows between tiles and the mechanical grid reads as felt
+    // rather than a high-contrast outline competing with the lettering.
+    backgroundColor: colors.boardChassis,
+    borderRadius: 12,
     gap: spacing.xs,
-    padding: 0,
+    padding: spacing.sm,
   },
   boardCompact: { gap: spacing.xs },
   boardRail: {
@@ -371,11 +374,15 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   grid: {
-    gap: spacing.xs,
+    // Taller than the column gap so each line of text tracks cleanly apart
+    // from its neighbors.
+    gap: 5,
   },
   row: {
     flexDirection: 'row',
-    gap: spacing.xs,
+    // Tight enough that letters within a row read as grouped words rather
+    // than isolated tiles.
+    gap: 2,
   },
   cell: {
     alignItems: 'center',
@@ -383,7 +390,7 @@ const styles = StyleSheet.create({
     // as tile background and letter color rather than cream background and navy ink.
     backgroundColor: colors.board,
     borderColor: colors.boardRail,
-    borderRadius: 6,
+    borderRadius: 3,
     borderWidth: 1,
     flex: 1,
     height: 50,
@@ -393,10 +400,12 @@ const styles = StyleSheet.create({
   cellCompact: { height: 34 },
   cellTablet: { height: 68 },
   cellDivider: {
-    backgroundColor: colors.boardRail,
+    // Same chassis color as the outer housing: the hinge reads as a physical
+    // split without competing with the white lettering.
+    backgroundColor: colors.boardChassis,
     height: 1,
     left: 0,
-    opacity: 0.5,
+    opacity: 0.6,
     position: 'absolute',
     right: 0,
     top: '50%',

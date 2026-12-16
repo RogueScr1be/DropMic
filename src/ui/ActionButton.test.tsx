@@ -139,4 +139,12 @@ describe('ActionButton: large', () => {
     expect(buttonStyle.minHeight).toBeGreaterThan(60);
     expect(labelStyle.fontSize).toBeGreaterThan(14);
   });
+
+  it('inverts a primary button to cream with navy text on a dark surface', () => {
+    const tree = renderButton({ onDarkSurface: true });
+    const button = tree.root.findByProps({ accessibilityRole: 'button' });
+    const label = tree.root.findAllByType(Text)[0];
+    expect(StyleSheet.flatten(button.props.style({ pressed: false })).backgroundColor).toBe('#F8F5EE');
+    expect(StyleSheet.flatten(label.props.style).color).toBe('#102A43');
+  });
 });

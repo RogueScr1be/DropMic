@@ -279,7 +279,7 @@ export function parseFeedbackResponse(payload: unknown, transcript: string): Fee
     evidence: resolvedEvidence[id].span ?? '',
     reasonCode: RUBRIC_ANCHORS[id].reasons[raw.criteria[id].score],
   }])) as RubricAssessment;
-  const summary = summarizeRubric(assessment);
+  const summary = summarizeRubric(assessment, transcript);
   if (summary.totalPoints === 0) {
     return { ok: false, code: 'unscorable_evaluation', diagnostics: { field: 'output', reason: 'unscorable' } };
   }

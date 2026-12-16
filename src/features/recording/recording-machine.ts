@@ -65,7 +65,7 @@ export type RecordingEvent =
 
 export const initialRecordingContext: RecordingContext = {
   state: 'idle',
-  selectedDurationSeconds: 60,
+  selectedDurationSeconds: 30,
   startedAtMs: null,
   completedAtMs: null,
   elapsedMs: 0,

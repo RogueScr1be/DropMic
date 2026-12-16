@@ -18,10 +18,14 @@ export const colors = {
   dangerSoft: '#F8D8D2',
   white: '#FFFFFF',
   board: '#0B2235',
+  boardChassis: '#060E1A',
   boardRail: '#49667B',
   boardCell: '#FFF4DE',
   boardCellBorder: '#C9B99F',
   overlay: 'rgba(16, 42, 67, 0.58)',
+  stage: '#0F172A',
+  stageText: '#F8F5EE',
+  live: '#C85A3B',
 } as const;
 
 export const spacing = {

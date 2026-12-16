@@ -205,6 +205,28 @@ describe('Quick Read service', () => {
     });
   });
 
+  it.each([
+    ['provider_timeout', 'The analysis timed out. Your recording will be deleted automatically.'],
+    ['provider_transport', 'The analysis lost its connection. Your recording will be deleted automatically.'],
+  ])('tells the speaker why a %s failure stopped, without claiming they are offline', async (code, message) => {
+    mockedSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { is_anonymous: false } } },
+      error: null,
+    });
+    mockedSupabase.rpc.mockResolvedValue({
+      data: { id: 'run-1', audio_object_path: 'quick-read/user/attempt/source.wav', status: 'completed' },
+      error: null,
+    });
+    mockedSupabase.functions.invoke.mockResolvedValue({ data: { status: 'failed', error: code }, error: null });
+
+    await expect(startQuickRead({
+      attemptId: 'attempt-1',
+      audioUri: 'blob:local',
+      audioExtension: 'wav',
+      idempotencyKey: 'key-1',
+    })).rejects.toMatchObject({ code, message });
+  });
+
   it('reads the safe failure code from an HTTP error response body', async () => {
     mockedSupabase.auth.getSession.mockResolvedValue({
       data: { session: { user: { is_anonymous: false } } },

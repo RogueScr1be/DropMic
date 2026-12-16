@@ -26,6 +26,7 @@ describe('recording state machine', () => {
   });
 
   it('allows the first-use flow to choose a duration before permission is requested', () => {
+    expect(initialRecordingContext.selectedDurationSeconds).toBe(30);
     let context = transition(initialRecordingContext, { type: 'SELECT_DURATION', duration: 30 }, 100);
     expect(context.selectedDurationSeconds).toBe(30);
 
@@ -191,7 +192,7 @@ describe('recording state machine', () => {
     context = transition(context, { type: 'DELETE_RECORDING' }, 31_200);
     expect(context.state).toBe('idle');
     expect(context.recordingUri).toBeNull();
-    expect(context.selectedDurationSeconds).toBe(60);
+    expect(context.selectedDurationSeconds).toBe(30);
     expect(context.completedAtMs).toBeNull();
   });
 

@@ -21,7 +21,7 @@ describe('QA7-A app copy and layout contracts', () => {
 
   it('keeps Flow and Saved Drop in one vertically spaced flow stack', () => {
     expect(source).toContain('flowStack: { gap: spacing.md, width: \'100%\' }');
-    expect(source).toMatch(/<View style=\{styles\.flowStack\} testID="flow-region">\s*<MicFlowCard[\s\S]*?\{retainedTakeCard\}/);
+    expect(source).toMatch(/<View style=\{styles\.flowStack\} testID="flow-region">\s*(?:\{\/\*[\s\S]*?\*\/\}\s*)?(?:\{micFlowSnapshot && )?<MicFlowCard[\s\S]*?\{retainedTakeCard\}/);
     expect(source).toContain('SAVED DROP');
     expect(source).toContain('label="Resume Saved Drop"');
     expect(source).not.toContain('A local recording is saved for later.');

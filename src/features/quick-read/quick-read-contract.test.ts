@@ -77,8 +77,8 @@ describe('DropMic rubric contract', () => {
       concision: 1,
       rubricVersion: 'dropmic-message-v1',
       taskMet: true,
-      strength: 'You connect your recommendation to a reason the listener can follow.',
-      nextDrill: expect.stringContaining('60 seconds'),
+      strength: 'The central message is identifiable without guessing.',
+      nextDrill: 'On your next Drop, add one useful counterpoint and connect it to your main point.',
     });
     expect(parsed.result.rubricScores).toBeDefined();
     expect(Object.keys(parsed.evidence)).toHaveLength(16);
@@ -115,9 +115,12 @@ describe('DropMic rubric contract', () => {
         rationale: 'You do not show this behavior in the response.',
         reasonCode: RUBRIC_ANCHORS[id].reasons[0],
       };
-      const summary = summarizeRubric(assessment);
+      const summary = summarizeRubric(assessment, id === 'repetition'
+        ? 'I would rather visit the future. I would rather visit the past.'
+        : transcript);
       expect(summary.nextDrill).toBe(RUBRIC_DRILLS[id]);
       expect(countWords(summary.nextDrill)).toBeLessThanOrEqual(28);
+      expect(summary.nextDrill).not.toMatch(/\b(?:30|60|90) seconds\b/u);
     }
     expect(countWords(summarizeRubric(validAssessment()).nextDrill)).toBeLessThanOrEqual(28);
   });
@@ -130,7 +133,51 @@ describe('DropMic rubric contract', () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.result.taskMet).toBe(false);
-    expect(parsed.result.improvement).toBe('You do not answer the requested task.');
+    expect(parsed.result.improvement).toBe('Does not address the requested task.');
+  });
+
+  it('never pairs a no-repetition finding with a remove-repetition drill', () => {
+    const criteria = validAssessment();
+    criteria.repetition = {
+      score: 0,
+      evidence: transcript,
+      rationale: 'No unnecessary restatement detected; no evident repetition.',
+      reasonCode: 'repetition_unhelpful',
+    };
+    const parsed = parseFeedbackResponse(providerResponse(criteria), transcript);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.result.rubricScores?.repetition).toBe(0);
+    expect(parsed.result.improvement).toContain('No specific improvement was verified');
+    expect(parsed.result.nextDrill).not.toMatch(/repeated|repetition/iu);
+  });
+
+  it('selects repetition only when the transcript contains a repeated four-word phrase', () => {
+    const repeatedTranscript = 'I would rather visit the future. I would rather visit the past.';
+    const criteria = validAssessment();
+    criteria.repetition = {
+      score: 0,
+      evidence: repeatedTranscript,
+      rationale: 'No repetition was detected.',
+      reasonCode: 'repetition_unhelpful',
+    };
+    const parsed = parseFeedbackResponse(providerResponse(criteria), repeatedTranscript);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.result.improvement).toBe(RUBRIC_ANCHORS.repetition.zero);
+    expect(parsed.result.nextDrill).toBe(RUBRIC_DRILLS.repetition);
+  });
+
+  it('offers a duration-neutral drill after 30, 60 and 90 second attempts', () => {
+    for (const seconds of [30, 60, 90]) {
+      const assessment = validAssessment();
+      assessment.support = { score: 1, evidence: transcript, rationale: `You have limited support in ${seconds} seconds.`, reasonCode: 'support_incomplete' };
+      const summary = summarizeRubric(assessment, transcript);
+      expect(summary.fixCriterion).toBe('support');
+      expect(summary.nextDrill).toBe(RUBRIC_DRILLS.support);
+      expect(summary.nextDrill).not.toContain('60 seconds');
+      expect(summary.improvement).toBe(RUBRIC_ANCHORS.support.one);
+    }
   });
 
   it('rejects missing criteria and unscorable judgments but completes valid scores without a quote', () => {
