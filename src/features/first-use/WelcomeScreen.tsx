@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { USE_WELCOME_V2 } from '@/config/feature-flags';
 import { responsiveLayout } from '@/ui/responsive';
 import { colors, minimumTouchTarget, radii, spacing, typography } from '@/ui/theme';
 import { SolariTickerRow } from './SolariTickerRow';
 import { useReducedMotion } from './use-reduced-motion';
+import { WelcomeHeroTablet } from './WelcomeHeroTablet';
 
 /**
  * The app's first-launch hero. A dark arrival screen ahead of the age gate and
@@ -173,6 +175,20 @@ export function WelcomeScreen({
   );
 
   if (layout.isTablet) {
+    if (USE_WELCOME_V2) {
+      return (
+        <View style={styles.root}>
+          <WelcomeHeroTablet
+            errorMessage={errorMessage}
+            isScreenFocused={isScreenFocused}
+            onStart={onStart}
+            reducedMotion={reducedMotion}
+            supportingLine={supportingLine}
+            words={WELCOME_TICKER_WORDS}
+          />
+        </View>
+      );
+    }
     return (
       <View style={styles.root}>
         <View style={styles.contentTablet}>

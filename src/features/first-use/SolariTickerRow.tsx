@@ -86,6 +86,11 @@ export type SolariTickerRowProps = {
   compact?: boolean;
   /** Paused (alongside backgrounding and reduced motion) while the screen holding this row isn't focused. Defaults to true for standalone use outside a routed screen. */
   isScreenFocused?: boolean;
+  /** Explicit tile width/height/gap/glyph size, overriding `compact`'s fixed sizing — for a caller (the iPad hero stage) that computes its own tile size from the stage's measured width rather than using either of this row's two built-in densities. */
+  tileWidth?: number;
+  tileHeight?: number;
+  tileGap?: number;
+  fontSize?: number;
 };
 
 export function SolariTickerRow({
@@ -94,6 +99,10 @@ export function SolariTickerRow({
   reducedMotion,
   compact,
   isScreenFocused = true,
+  tileWidth,
+  tileHeight,
+  tileGap,
+  fontSize,
 }: SolariTickerRowProps) {
   const columnCount = useMemo(() => words.reduce((max, word) => Math.max(max, word.length), 1), [words]);
   const [index, setIndex] = useState(0);
@@ -172,7 +181,7 @@ export function SolariTickerRow({
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={styles.panel}>
-      <View accessibilityLabel={tickerAccessibilitySummary(words)} accessibilityRole="text" style={styles.row}>
+      <View accessibilityLabel={tickerAccessibilitySummary(words)} accessibilityRole="text" style={[styles.row, tileGap !== undefined && { gap: tileGap }]}>
         {Array.from({ length: columnCount }, (_, column) => {
           const steps = stepsPerColumn[column];
           const character = targetChars[column] ?? ' ';
@@ -182,10 +191,13 @@ export function SolariTickerRow({
             <TickerTile
               compact={compact}
               current={sequence ? sequence[step] : (step < steps && animateFlip && steps > 0 ? '' : character)}
+              fontSize={fontSize}
               key={column}
               next={sequence ? sequence[step + 1] : null}
               phase={phase}
               testID={`solari-ticker-tile-${column}`}
+              tileHeight={tileHeight}
+              tileWidth={tileWidth}
             />
           );
         })}
@@ -197,9 +209,12 @@ export function SolariTickerRow({
 type TickerTileProps = {
   compact?: boolean;
   current: string;
+  fontSize?: number;
   next: string | null;
   phase: Animated.Value;
   testID: string;
+  tileHeight?: number;
+  tileWidth?: number;
 };
 
 const TICKER_TILE_WIDTH = 28;
@@ -207,10 +222,11 @@ const TICKER_TILE_WIDTH_COMPACT = 26;
 const TICKER_TILE_HEIGHT = 44;
 const TICKER_TILE_HEIGHT_COMPACT = 40;
 
-function TickerTile({ compact, current, next, phase, testID }: TickerTileProps) {
-  const characterStyle = [styles.character, compact && styles.characterCompact];
-  const cellStyle = [styles.cell, compact && styles.cellCompact];
-  const height = compact ? TICKER_TILE_HEIGHT_COMPACT : TICKER_TILE_HEIGHT;
+function TickerTile({ compact, current, fontSize, next, phase, testID, tileHeight, tileWidth }: TickerTileProps) {
+  const characterStyle = [styles.character, compact && styles.characterCompact, fontSize !== undefined && { fontSize }];
+  const height = tileHeight ?? (compact ? TICKER_TILE_HEIGHT_COMPACT : TICKER_TILE_HEIGHT);
+  const width = tileWidth ?? (compact ? TICKER_TILE_WIDTH_COMPACT : TICKER_TILE_WIDTH);
+  const cellStyle = [styles.cell, compact && styles.cellCompact, { height, width }];
 
   if (next === null) {
     return (

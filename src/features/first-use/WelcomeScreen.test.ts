@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, Animated } from 'react-native';
+import { AccessibilityInfo, Animated, Dimensions } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -22,6 +22,14 @@ function stubTiming() {
   return jest.spyOn(Animated, 'timing').mockReturnValue(animation);
 }
 
+// Jest's own ambient default window (750×1334) is wide enough to trip
+// `responsiveLayout`'s `isTablet` threshold (shortestSide >= 600) — every
+// test in this file is about the phone-style `Animated.sequence` entrance
+// specifically (the one WelcomeHeroTablet, the dedicated V2 tablet
+// component, does not use at all), so each test explicitly runs at a real
+// phone width rather than relying on that ambient default by accident.
+const ORIGINAL_WINDOW = Dimensions.get('window');
+
 let renderedTrees: ReactTestRenderer[] = [];
 
 function render(props: Partial<React.ComponentProps<typeof WelcomeScreen>> = {}) {
@@ -37,6 +45,7 @@ function render(props: Partial<React.ComponentProps<typeof WelcomeScreen>> = {})
 }
 
 beforeEach(() => {
+  Dimensions.set({ window: { ...ORIGINAL_WINDOW, height: 844, width: 390 } });
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
   jest.spyOn(AccessibilityInfo, 'addEventListener').mockReturnValue({ remove: jest.fn() } as unknown as ReturnType<typeof AccessibilityInfo.addEventListener>);
   stubTiming();
@@ -45,6 +54,7 @@ beforeEach(() => {
 afterEach(() => {
   renderedTrees.forEach((tree) => { act(() => { try { tree.unmount(); } catch { /* already unmounted */ } }); });
   renderedTrees = [];
+  Dimensions.set({ window: ORIGINAL_WINDOW });
   jest.restoreAllMocks();
 });
 
