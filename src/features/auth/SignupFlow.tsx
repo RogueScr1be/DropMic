@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 
 import { USE_APPLE_SIGN_IN } from '@/config/feature-flags';
@@ -21,21 +21,26 @@ import {
 import { signInWithApple } from './apple-sign-in-native';
 import { EMAIL_OTP_LENGTH, isOtpComplete, sanitizeOtpInput } from './otp-input';
 import type { UnclaimedAttempt } from './auth-recovery';
+import type { AuthClaimPath } from './post-auth-quick-read-intent';
 
 export function SignupFlow({
   attempt,
   autoResumeUpload = false,
+  autoResumeStatus,
   mode = 'conversion',
   onAttemptClaimed,
   onClose,
+  onDismiss,
   onDeveloperLogin,
   visible,
 }: {
   attempt: UnclaimedAttempt | null;
   autoResumeUpload?: boolean;
+  autoResumeStatus?: 'pending' | 'started' | 'failed';
   mode?: 'conversion' | 'sign-in';
-  onAttemptClaimed?: (claim: { serverAttemptId: string; clientAttemptId: string; ownerId: string }) => void;
+  onAttemptClaimed?: (claim: { serverAttemptId: string; clientAttemptId: string; ownerId: string; authPath: AuthClaimPath }) => boolean | Promise<boolean> | void;
   onClose: () => void;
+  onDismiss?: () => void;
   onDeveloperLogin?: () => void;
   visible: boolean;
 }) {
@@ -46,6 +51,8 @@ export function SignupFlow({
   const setEmail = useAuthFlowStore((state) => state.setEmail);
   const reset = useAuthFlowStore((state) => state.reset);
   const [error, setError] = useState<string | null>(null);
+  const [autoResumeStatusState, setAutoResumeStatus] = useState<'pending' | 'started' | 'failed'>('pending');
+  const [handoffPending, setHandoffPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [devLoginOpen, setDevLoginOpen] = useState(false);
   const [devEmail, setDevEmail] = useState('');
@@ -54,23 +61,34 @@ export function SignupFlow({
   const isPostRecordingConversion = Boolean(attempt);
   const claimedAttemptRef = useRef<string | null>(null);
   const claimStartedForCompletionRef = useRef(false);
+  const verifiedAuthPathRef = useRef<AuthClaimPath>(null);
+  const displayedAutoResumeStatus = autoResumeStatus ?? autoResumeStatusState;
 
   useEffect(() => {
-    if (!visible) claimStartedForCompletionRef.current = false;
+    if (!visible) {
+      claimStartedForCompletionRef.current = false;
+      verifiedAuthPathRef.current = null;
+    }
   }, [visible]);
 
   useEffect(() => {
     if (!visible) {
       return;
     }
+    // The parent clears upload consent as soon as it stages the handoff.
+    // Keep the processing surface mounted until the native modal dismisses.
+    if (handoffPending || claimStartedForCompletionRef.current) return;
     let cancelled = false;
     void (async () => {
       const session = await getSession().catch(() => null);
       const pendingAuth = await getPendingAuth();
-      if (cancelled) {
+      if (cancelled || claimStartedForCompletionRef.current) {
         return;
       }
       const nextStep = authFlowResumeStep(session, pendingAuth);
+      if (nextStep === 'complete' && autoResumeUpload && session?.user && !session.user.is_anonymous) {
+        verifiedAuthPathRef.current = 'existing_sign_in';
+      }
       if (nextStep === 'otp' || nextStep === 'sign_in_otp') {
         setEmail(pendingAuth?.email ?? '');
       }
@@ -79,12 +97,16 @@ export function SignupFlow({
     return () => {
       cancelled = true;
     };
-  }, [mode, setEmail, setStep, visible]);
+  }, [autoResumeUpload, handoffPending, mode, setEmail, setStep, visible]);
 
   const close = () => {
+    if (handoffPending || (autoResumeUpload && activeStep === 'complete' && displayedAutoResumeStatus === 'pending')) return;
     claimStartedForCompletionRef.current = false;
+    verifiedAuthPathRef.current = null;
     reset();
     setError(null);
+    setAutoResumeStatus('pending');
+    setHandoffPending(false);
     setDevLoginOpen(false);
     setDevEmail('');
     setDevPassword('');
@@ -123,11 +145,14 @@ export function SignupFlow({
     void run(async () => {
       if (activeStep === 'sign_in_otp') {
         await verifyEmailSignIn(email, code);
+        verifiedAuthPathRef.current = 'existing_sign_in';
       } else {
         await verifyEmailConversion(email, code);
+        verifiedAuthPathRef.current = 'anonymous_conversion';
       }
       setOtp('');
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+      if (autoResumeUpload) setHandoffPending(true);
       await finishSetup();
       // A sign-in that has nothing left to hand off (no take to claim and
       // upload) just returns to the app — no intermediate "account ready"
@@ -179,10 +204,12 @@ export function SignupFlow({
     if (claimStartedForCompletionRef.current) return;
     const requestedAttempt = attempt;
     if (!requestedAttempt) {
+      if (autoResumeUpload) setAutoResumeStatus('failed');
       setStep('complete');
       return;
     }
     if (claimedAttemptRef.current === requestedAttempt.clientAttemptId) {
+      if (autoResumeUpload && handoffPending) return;
       setStep('complete');
       return;
     }
@@ -194,11 +221,30 @@ export function SignupFlow({
       const claimedAttemptId = await claimUnclaimedAttempt(requestedAttempt);
       if (typeof claimedAttemptId === 'string') {
         claimedAttemptRef.current = requestedAttempt.clientAttemptId;
-        onAttemptClaimed?.({ serverAttemptId: claimedAttemptId, clientAttemptId: requestedAttempt.clientAttemptId, ownerId: requestOwnerId });
+        let resumed = false;
+        try {
+          resumed = await onAttemptClaimed?.({
+            serverAttemptId: claimedAttemptId,
+            clientAttemptId: requestedAttempt.clientAttemptId,
+            ownerId: requestOwnerId,
+            authPath: verifiedAuthPathRef.current,
+          }) === true;
+        } catch {
+          // Claim succeeded. A failed handoff leaves the saved take for explicit retry.
+        }
+        if (autoResumeUpload) {
+          if (resumed) return;
+          setHandoffPending(false);
+          setAutoResumeStatus('failed');
+        }
+      } else if (autoResumeUpload) {
+        setHandoffPending(false);
+        setAutoResumeStatus('failed');
       }
       setStep('complete');
     } catch (error) {
       claimStartedForCompletionRef.current = false;
+      setHandoffPending(false);
       throw error;
     }
   };
@@ -213,8 +259,13 @@ export function SignupFlow({
   }, [activeStep, attempt, visible]);
 
   return (
-    <Modal accessibilityViewIsModal animationType="slide" onRequestClose={close} transparent visible={visible}>
-      <View style={styles.backdrop}>
+    <Modal accessibilityViewIsModal animationType="slide" onDismiss={onDismiss} onRequestClose={close} transparent visible={visible}>
+      {handoffPending ? (
+        <View accessibilityLiveRegion="polite" style={styles.handoffProcessing} testID="auth-quick-read-processing">
+          <ActivityIndicator color="#e4572e" size="large" />
+          <Text accessibilityRole="header" style={styles.handoffProcessingText}>Preparing your Quick Read</Text>
+        </View>
+      ) : <View style={styles.backdrop}>
         <ScrollView contentContainerStyle={styles.scrollContent} style={styles.sheet}>
           <View style={styles.headerRow}>
             <Text style={styles.kicker}>DROPMIC</Text>
@@ -276,15 +327,17 @@ export function SignupFlow({
           )}
 
           {activeStep === 'complete' && (
-            attempt && autoResumeUpload ? (
+            attempt && autoResumeUpload && displayedAutoResumeStatus !== 'failed' ? (
               <>
                 <Text accessibilityLiveRegion="polite" accessibilityRole="header" style={styles.title}>Starting your Quick Read…</Text>
                 <Text style={styles.body}>Your saved recording stays on this device while it uploads.</Text>
               </>
             ) : (
               <>
-                <Text accessibilityRole="header" style={styles.title}>You&apos;re signed in.</Text>
-                <Text style={styles.body}>{attempt
+                <Text accessibilityRole="header" style={styles.title}>{displayedAutoResumeStatus === 'failed' ? 'Quick Read did not start.' : 'You\'re signed in.'}</Text>
+                <Text style={styles.body}>{displayedAutoResumeStatus === 'failed'
+                  ? 'Your saved Drop remains on this device. Choose Get My Quick Read again when ready.'
+                  : attempt
                   ? 'This take is attached to your account. Your recording remains on this device until you approve the Quick Read upload.'
                   : 'New recordings can attach to this sign-in.'}</Text>
                 <FlowButton label="Done" onPress={close} />
@@ -294,7 +347,7 @@ export function SignupFlow({
 
           {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
         </ScrollView>
-      </View>
+      </View>}
     </Modal>
   );
 }
@@ -308,6 +361,8 @@ function FlowButton({ disabled = false, label, onPress, secondary = false }: { d
 }
 
 const styles = StyleSheet.create({
+  handoffProcessing: { alignItems: 'center', backgroundColor: '#102a43', flex: 1, justifyContent: 'center', padding: 24 },
+  handoffProcessingText: { color: '#fffaf2', fontSize: 24, fontWeight: '700', marginTop: 20, textAlign: 'center' },
   backdrop: { backgroundColor: 'rgba(24, 51, 45, 0.58)', flex: 1, justifyContent: 'flex-end' },
   sheet: { backgroundColor: '#fffaf2', borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '92%' },
   scrollContent: { gap: 16, padding: 24, paddingBottom: 42 },

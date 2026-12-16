@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
@@ -44,6 +44,7 @@ export function SettingsSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleteConfirmationVisible, setDeleteConfirmationVisible] = useState(false);
+  const signInAfterDismissRef = useRef(false);
 
   // Render-time derived state (React's own documented pattern for adjusting
   // state in response to a prop change, rather than inside an effect — see
@@ -94,15 +95,19 @@ export function SettingsSheet({
   }, [visible]);
 
   useEffect(() => {
-    if (trackedVisible) {
-      Animated.timing(expandProgress, { duration: EXPAND_DURATION_MS, toValue: 1, useNativeDriver: false }).start();
-    } else {
-      Animated.timing(expandProgress, { duration: COLLAPSE_DURATION_MS, toValue: 0, useNativeDriver: false }).start(({ finished }) => {
+    const animation = Animated.timing(expandProgress, {
+      duration: trackedVisible ? EXPAND_DURATION_MS : COLLAPSE_DURATION_MS,
+      toValue: trackedVisible ? 1 : 0,
+      useNativeDriver: false,
+    });
+    animation.start(({ finished }) => {
+      if (!trackedVisible) {
         if (finished) {
           setOverlayMounted(false);
         }
-      });
-    }
+      }
+    });
+    return () => animation.stop();
   }, [expandProgress, trackedVisible]);
 
   const run = async (action: () => Promise<void>) => {
@@ -132,13 +137,21 @@ export function SettingsSheet({
     });
 
   const openSignIn = () => {
+    if (signInAfterDismissRef.current) return;
+    signInAfterDismissRef.current = true;
     onClose();
-    onOpenSignIn();
   };
 
-  if (!overlayMounted) {
-    return null;
-  }
+  const dismissSettings = () => {
+    signInAfterDismissRef.current = false;
+    onClose();
+  };
+
+  const handleDismiss = () => {
+    if (!signInAfterDismissRef.current) return;
+    signInAfterDismissRef.current = false;
+    onOpenSignIn();
+  };
 
   const o = capturedOrigin;
   const panelStyle = {
@@ -155,7 +168,7 @@ export function SettingsSheet({
   };
 
   return (
-    <Modal accessibilityViewIsModal animationType="none" onRequestClose={onClose} transparent visible={overlayMounted}>
+    <Modal accessibilityViewIsModal animationType="none" onDismiss={handleDismiss} onRequestClose={dismissSettings} transparent visible={overlayMounted}>
       <View style={styles.root}>
         <Animated.View style={[styles.panel, panelStyle]}>
           {isLiquidGlassAvailable() ? (
@@ -175,7 +188,7 @@ export function SettingsSheet({
             <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
               <View style={styles.header}>
                 <Text style={styles.kicker}>SETTINGS</Text>
-                <Pressable accessibilityLabel="Close Settings" accessibilityRole="button" onPress={onClose} style={styles.close}>
+                <Pressable accessibilityLabel="Close Settings" accessibilityRole="button" onPress={dismissSettings} style={styles.close}>
                   <Text style={styles.closeText}>Close</Text>
                 </Pressable>
               </View>

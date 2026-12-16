@@ -164,7 +164,7 @@ async function transcribeAudio(audio: Blob, path: string, apiKey: string) {
   const parsed = parseTranscriptionResponseBody(await response.text().catch(() => ''));
   if (!parsed.ok) {
     console.warn('transcription_response_rejected', { reason: parsed.reason });
-    throw new ProviderAdapterError('invalid_transcription_response', false);
+    throw new ProviderAdapterError(parsed.reason === 'empty_text' ? 'empty_transcription' : 'invalid_transcription_response', false);
   }
   if (parsed.rawLength > 200_000) {
     throw new ProviderAdapterError('transcript_too_large', false);
