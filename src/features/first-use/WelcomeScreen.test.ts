@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, Animated } from 'react-native';
+import { AccessibilityInfo, Animated, Dimensions, StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
@@ -36,7 +36,14 @@ function render(props: Partial<React.ComponentProps<typeof WelcomeScreen>> = {})
   return tree;
 }
 
+function setWindow(width: number, height: number) {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({ fontScale: 1, height, scale: 2, width });
+}
+
 beforeEach(() => {
+  // The classic suite below is the phone layout; iPad (V2) tests set their own window.
+  setWindow(390, 844);
+  jest.spyOn(Animated, 'spring').mockReturnValue({ start: jest.fn(), stop: jest.fn() } as unknown as ReturnType<typeof Animated.spring>);
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
   jest.spyOn(AccessibilityInfo, 'addEventListener').mockReturnValue({ remove: jest.fn() } as unknown as ReturnType<typeof AccessibilityInfo.addEventListener>);
   stubTiming();
@@ -191,5 +198,30 @@ describe('WelcomeScreen', () => {
 
       expect(sequence.stop).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('iPad Welcome stage (USE_WELCOME_V2)', () => {
+  it('renders the stage with a recessed housing and a Start button capped at 400pt', () => {
+    setWindow(820, 1180);
+    const tree = render();
+    expect(tree.root.findAllByProps({ testID: 'welcome-stage-v2' }).length).toBeGreaterThan(0);
+    const housing = tree.root.findAllByProps({ testID: 'welcome-housing' })[0];
+    expect(housing).toBeDefined();
+    const start = tree.root.findAllByProps({ testID: 'welcome-start' })[0];
+    const flat = StyleSheet.flatten(start.props.style);
+    expect(flat.width).toBe(400);
+    expect(flat.height).toBe(64);
+  });
+
+  it('keeps Start tappable immediately and keeps phones on the classic layout', () => {
+    setWindow(820, 1180);
+    const onStart = jest.fn();
+    const tree = render({ onStart });
+    act(() => { tree.root.findAllByProps({ testID: 'welcome-start' })[0].props.onPress(); });
+    expect(onStart).toHaveBeenCalledTimes(1);
+    setWindow(390, 844);
+    const phone = render();
+    expect(phone.root.findAllByProps({ testID: 'welcome-stage-v2' })).toHaveLength(0);
   });
 });

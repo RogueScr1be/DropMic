@@ -12,3 +12,6 @@ export const USE_AUTH_HANDOFF_V2 = true;
  * same-user conversion contract.
  */
 export const USE_APPLE_SIGN_IN = false;
+
+/** iPad Welcome stage (centered 720pt stage, lit Solari housing, choreographed entrance). Phones keep the classic Welcome. Set false to roll back. */
+export const USE_WELCOME_V2 = true;
