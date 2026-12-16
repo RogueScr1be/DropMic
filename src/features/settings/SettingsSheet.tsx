@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassView, isLiquidGlassAvailable } from 'expo-glass-effect';
@@ -14,6 +14,8 @@ type Origin = { height: number; width: number; x: number; y: number };
 const EXPAND_DURATION_MS = 360;
 const COLLAPSE_DURATION_MS = 260;
 const BOUNCE_PRESS_SCALE = 0.96;
+/** Lets iOS finish dismissing this Modal before another one is presented. */
+const SIGN_IN_HANDOFF_DELAY_MS = 60;
 
 export function SettingsSheet({
   onClose,
@@ -93,6 +95,17 @@ export function SettingsSheet({
     };
   }, [visible]);
 
+  // Sign-in lives in its own Modal. iOS cannot present one Modal while another is
+  // still dismissing: doing both in the same tick can leave this transparent,
+  // full-screen Modal stuck invisibly on top and swallowing every touch. So the
+  // sign-in request waits until the collapse has finished and this Modal is gone.
+  const pendingSignInRef = useRef(false);
+  const onOpenSignInRef = useRef(onOpenSignIn);
+  useEffect(() => {
+    onOpenSignInRef.current = onOpenSignIn;
+  }, [onOpenSignIn]);
+  const handoffTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     if (trackedVisible) {
       Animated.timing(expandProgress, { duration: EXPAND_DURATION_MS, toValue: 1, useNativeDriver: false }).start();
@@ -100,10 +113,20 @@ export function SettingsSheet({
       Animated.timing(expandProgress, { duration: COLLAPSE_DURATION_MS, toValue: 0, useNativeDriver: false }).start(({ finished }) => {
         if (finished) {
           setOverlayMounted(false);
+          if (pendingSignInRef.current) {
+            pendingSignInRef.current = false;
+            handoffTimerRef.current = setTimeout(() => onOpenSignInRef.current(), SIGN_IN_HANDOFF_DELAY_MS);
+          }
         }
       });
     }
   }, [expandProgress, trackedVisible]);
+
+  useEffect(() => () => {
+    if (handoffTimerRef.current) {
+      clearTimeout(handoffTimerRef.current);
+    }
+  }, []);
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -132,8 +155,8 @@ export function SettingsSheet({
     });
 
   const openSignIn = () => {
+    pendingSignInRef.current = true;
     onClose();
-    onOpenSignIn();
   };
 
   if (!overlayMounted) {

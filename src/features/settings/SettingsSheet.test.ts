@@ -1,4 +1,5 @@
 import React from 'react';
+import { Animated } from 'react-native';
 import { describe, expect, it, jest } from '@jest/globals';
 import { act, create } from 'react-test-renderer';
 
@@ -44,7 +45,32 @@ describe('SettingsSheet', () => {
     expect(textContent(renderer!.toJSON())).not.toContain('Personalization');
     const signIn = renderer!.root.findByProps({ accessibilityLabel: 'Returning user? Sign in' });
     act(() => signIn.props.onPress());
+    // Not yet: the sheet must finish dismissing before the sign-in Modal opens.
+    expect(onOpenSignIn).not.toHaveBeenCalled();
+    act(() => { renderer!.unmount(); });
+  });
+
+  it('opens sign-in only after the settings Modal has fully collapsed', async () => {
+    jest.useFakeTimers();
+    mockedGetSession.mockResolvedValueOnce({ user: { is_anonymous: true } } as never);
+    const onOpenSignIn = jest.fn();
+    const onClose = jest.fn();
+    const timing = jest.spyOn(Animated, 'timing').mockImplementation(((_value: unknown, config: { toValue: number }) => ({
+      start: (callback?: (result: { finished: boolean }) => void) => { if (config.toValue === 0) callback?.({ finished: true }); },
+      stop: jest.fn(),
+    })) as never);
+    const element = (visible: boolean) => React.createElement(SettingsSheet, { onClose, onOpenSignIn, onSignedOut: jest.fn(), visible });
+    let renderer: ReturnType<typeof create>;
+    await act(async () => { renderer = create(element(true)); });
+    act(() => renderer!.root.findByProps({ accessibilityLabel: 'Returning user? Sign in' }).props.onPress());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onOpenSignIn).not.toHaveBeenCalled();
+    await act(async () => { renderer!.update(element(false)); });
+    act(() => { jest.advanceTimersByTime(200); });
     expect(onOpenSignIn).toHaveBeenCalledTimes(1);
+    act(() => { renderer!.unmount(); });
+    timing.mockRestore();
+    jest.useRealTimers();
   });
 
   it('keeps destructive account deletion behind a second action', async () => {
