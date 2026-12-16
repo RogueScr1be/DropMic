@@ -11,6 +11,14 @@ import { minimumTouchTarget } from '@/ui/theme';
 // own test file mocks it.
 jest.mock('@/features/solari/solari-sound', () => ({ useClackSound: () => () => undefined, tapSolariHaptic: () => undefined }));
 
+// This whole file is specifically about the pre-V2 `Animated.sequence` entrance
+// (`heroGroup`) — with the real flag's default of `true`, both tablet AND phone
+// now render their own dedicated `USE_WELCOME_V2` stage instead (see
+// `WelcomeHeroTablet.test.tsx`/`WelcomeHeroPhone.test.tsx` for those). Forcing
+// it false here keeps this file testing the fallback mechanism it was written
+// for, regardless of the flag's real default.
+jest.mock('@/config/feature-flags', () => ({ USE_WELCOME_V2: false }));
+
 // WelcomeScreen renders SolariTickerRow, which schedules a real setInterval
 // (SolariTickerRow.test.ts covers its own flip/timer contract under fake timers).
 // Here, a tree this file forgets to unmount leaves that interval running for

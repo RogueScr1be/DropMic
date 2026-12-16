@@ -7,6 +7,7 @@ import { responsiveLayout } from '@/ui/responsive';
 import { colors, minimumTouchTarget, radii, spacing, typography } from '@/ui/theme';
 import { SolariTickerRow } from './SolariTickerRow';
 import { useReducedMotion } from './use-reduced-motion';
+import { WelcomeHeroPhone } from './WelcomeHeroPhone';
 import { WelcomeHeroTablet } from './WelcomeHeroTablet';
 
 /**
@@ -26,6 +27,11 @@ import { WelcomeHeroTablet } from './WelcomeHeroTablet';
  * on). DropMic/the supporting line/Start are always mounted (never conditionally
  * rendered) so Start stays genuinely tappable the whole time, matching the
  * no-gating contract above — only their opacity/scale animate in.
+ *
+ * This is the `USE_WELCOME_V2 = false` fallback only. With the flag on (the
+ * default), both tablet and phone render their own dedicated stage instead —
+ * `WelcomeHeroTablet`/`WelcomeHeroPhone`, each a self-contained component
+ * with its own choreography that shares no state with this one.
  */
 
 export const WELCOME_START_BUTTON_HEIGHT = 56;
@@ -80,8 +86,11 @@ export function WelcomeScreen({
   // `HERO_TOP_FRACTION * windowHeight` plus an unbounded `space-between` gap
   // (below) is tuned for phone aspect ratios — on an iPad's far-squarer
   // screen the same fraction pushes the hero a third of the way down and
-  // leaves an enormous dead gap before the bottom section. Tablet gets its
-  // own centered, width-capped layout instead; phone is untouched.
+  // leaves an enormous dead gap before the bottom section. Both tablet and
+  // phone now get their own dedicated `USE_WELCOME_V2` stage (see
+  // `WelcomeHeroTablet`/`WelcomeHeroPhone` below); everything in this
+  // component below `heroGroup` is only the `USE_WELCOME_V2 = false`
+  // fallback for either form factor.
   const layout = responsiveLayout({ fontScale, height: windowHeight, insets, width: windowWidth });
 
   // Reduced Motion renders the final, settled layout immediately — no hold, no
@@ -194,6 +203,21 @@ export function WelcomeScreen({
         <View style={styles.contentTablet}>
           <View style={[styles.tabletColumn, { maxWidth: layout.contentMaxWidth }]} testID="welcome-tablet-column">{heroGroup}</View>
         </View>
+      </View>
+    );
+  }
+
+  if (USE_WELCOME_V2) {
+    return (
+      <View style={styles.root}>
+        <WelcomeHeroPhone
+          errorMessage={errorMessage}
+          isScreenFocused={isScreenFocused}
+          onStart={onStart}
+          reducedMotion={reducedMotion}
+          supportingLine={supportingLine}
+          words={WELCOME_TICKER_WORDS}
+        />
       </View>
     );
   }

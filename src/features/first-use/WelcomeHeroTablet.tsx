@@ -13,19 +13,17 @@ import Animated, {
   Extrapolation,
   interpolate,
   useAnimatedStyle,
-  useDerivedValue,
   useSharedValue,
   withDelay,
   withRepeat,
   withSpring,
   withTiming,
-  type SharedValue,
 } from 'react-native-reanimated';
-import { Canvas, Circle, Path, RadialGradient, Skia, vec } from '@shopify/react-native-skia';
 import * as Haptics from 'expo-haptics';
 
 import { colors, radii, spacing } from '@/ui/theme';
 import { SolariTickerRow } from './SolariTickerRow';
+import { AmbientBackdrop, AnimatedLetter, AnimatedWord } from './welcome-hero-shared';
 
 /**
  * The dedicated iPad treatment for the Welcome screen (behind `USE_WELCOME_V2`,
@@ -180,7 +178,14 @@ export function WelcomeHeroTablet({
       <View style={styles.heroColumn}>
         <View style={styles.headlineRow} testID="welcome-hero">
           {HEADLINE_TEXT.split('').map((char, index) => (
-            <AnimatedLetter char={char} elapsedMs={elapsedMs} key={`${char}-${index}`} startMs={T_HEADLINE + index * LETTER_STAGGER_MS} />
+            <AnimatedLetter
+              char={char}
+              durationMs={LETTER_DURATION_MS}
+              elapsedMs={elapsedMs}
+              key={`${char}-${index}`}
+              startMs={T_HEADLINE + index * LETTER_STAGGER_MS}
+              style={styles.headlineLetter}
+            />
           ))}
         </View>
 
@@ -203,7 +208,16 @@ export function WelcomeHeroTablet({
         <Animated.Text style={[styles.wordmark, wordmarkStyle]}>DropMic</Animated.Text>
         <View style={styles.taglineRow}>
           {taglineWords.map((word, index) => (
-            <AnimatedWord elapsedMs={elapsedMs} isLast={index === taglineWords.length - 1} key={`${word}-${index}`} startMs={T_TAGLINE + index * WORD_STAGGER_MS} word={word} />
+            <AnimatedWord
+              durationMs={WORD_DURATION_MS}
+              elapsedMs={elapsedMs}
+              isLast={index === taglineWords.length - 1}
+              key={`${word}-${index}`}
+              lastStyle={styles.supportingLineLast}
+              startMs={T_TAGLINE + index * WORD_STAGGER_MS}
+              style={styles.supportingLine}
+              word={word}
+            />
           ))}
         </View>
         {errorMessage && (
@@ -234,65 +248,6 @@ export function WelcomeHeroTablet({
           </RNAnimated.View>
         </Animated.View>
       </View>
-    </View>
-  );
-}
-
-function AnimatedLetter({ char, elapsedMs, startMs }: { char: string; elapsedMs: SharedValue<number>; startMs: number }) {
-  const style = useAnimatedStyle(() => {
-    const progress = interpolate(elapsedMs.value, [startMs, startMs + LETTER_DURATION_MS], [0, 1], Extrapolation.CLAMP);
-    return { opacity: progress, transform: [{ translateY: interpolate(progress, [0, 1], [32, 0]) }] };
-  });
-  return <Animated.Text style={[styles.headlineLetter, style]}>{char === ' ' ? ' ' : char}</Animated.Text>;
-}
-
-function AnimatedWord({ elapsedMs, isLast, startMs, word }: { elapsedMs: SharedValue<number>; isLast: boolean; startMs: number; word: string }) {
-  const style = useAnimatedStyle(() => {
-    const progress = interpolate(elapsedMs.value, [startMs, startMs + WORD_DURATION_MS], [0, 1], Extrapolation.CLAMP);
-    return { opacity: isLast ? interpolate(progress, [0, 1], [0, 0.95]) : progress, transform: [{ translateY: interpolate(progress, [0, 1], [12, 0]) }] };
-  });
-  return <Animated.Text style={[styles.supportingLine, isLast && styles.supportingLineLast, style]}>{word}</Animated.Text>;
-}
-
-/** The radial studio spotlight behind the Solari board and a faint, continuously
- * drifting acoustic horizon line beneath it — purely decorative, `pointerEvents="none"`
- * (set by the caller), and entirely skipped when `waveformPhase` never starts moving
- * (the reduced-motion branch above never schedules its `withRepeat`, so it just draws
- * one still frame at phase 0 — a flat, static line rather than an animated one). */
-function AmbientBackdrop({ height, phase, width }: { height: number; phase: SharedValue<number>; width: number }) {
-  const glowCenterX = width / 2;
-  const glowCenterY = Math.min(height * 0.34, 260);
-  const glowRadius = Math.max(width, 240) * 0.55;
-
-  // Same convention as PostRecordWaveformPlayer's own waveform: a plain
-  // worklet function building a fresh Skia path every frame, wrapped in
-  // `useDerivedValue` so <Path> re-renders on the UI thread whenever `phase`
-  // advances — never a mutated long-lived path instance.
-  const linePath = useDerivedValue(() => {
-    const path = Skia.Path.Make();
-    const amplitude = Math.min(10, height * 0.012);
-    const baseline = Math.min(height * 0.58, height - 40);
-    const steps = 48;
-    for (let index = 0; index <= steps; index += 1) {
-      const x = (index / steps) * width;
-      const y = baseline + Math.sin((index / steps) * Math.PI * 4 + phase.value) * amplitude;
-      if (index === 0) {
-        path.moveTo(x, y);
-      } else {
-        path.lineTo(x, y);
-      }
-    }
-    return path;
-  });
-
-  return (
-    <View style={StyleSheet.absoluteFill}>
-      <Canvas style={StyleSheet.absoluteFill}>
-        <Circle cx={glowCenterX} cy={glowCenterY} r={glowRadius}>
-          <RadialGradient c={vec(glowCenterX, glowCenterY)} colors={['rgba(231, 212, 187, 0.08)', 'rgba(231, 212, 187, 0)']} r={glowRadius} />
-        </Circle>
-        <Path color="rgba(231, 212, 187, 0.14)" path={linePath} style="stroke" strokeWidth={1.2} />
-      </Canvas>
     </View>
   );
 }
