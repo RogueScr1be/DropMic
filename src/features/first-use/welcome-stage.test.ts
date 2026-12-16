@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { isWelcomeTablet, welcomeStageWidth, welcomeTileSize } from './welcome-stage';
+import { isWelcomeTablet, welcomeProfile, welcomeStageWidth, welcomeTileSize } from './welcome-stage';
 
 describe('welcome stage geometry', () => {
   it('treats iPad mini and up as tablet, phones as not', () => {
@@ -21,5 +21,19 @@ describe('welcome stage geometry', () => {
     }
     expect(welcomeTileSize(720).width).toBe(52);
     expect(welcomeTileSize(720).height).toBe(73);
+  });
+
+  it('iPhone profile: 12 tiles fit the 20pt-gutter housing at every width from 375 to 430', () => {
+    for (const w of [375, 390, 393, 402, 430]) {
+      const p = welcomeProfile(w, 850);
+      expect(p.isTablet).toBe(false);
+      expect(p.stageWidth).toBe(w - 40);
+      expect(p.tile.width * 12 + p.tile.gap * 11 + p.housingPadding * 2).toBeLessThanOrEqual(p.stageWidth);
+      expect(p.headlineFont).toBe(w < 380 ? 48 : 54);
+    }
+    const p393 = welcomeProfile(393, 852);
+    expect(p393.tile.width).toBe(25);
+    expect(p393.tile.height).toBe(37);
+    expect(p393.tile.fontSize).toBe(18);
   });
 });

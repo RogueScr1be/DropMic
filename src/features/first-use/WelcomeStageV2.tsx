@@ -2,19 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import * as Haptics from 'expo-haptics';
 
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
 import { colors, spacing, typography } from '@/ui/theme';
 import { SolariTickerRow } from './SolariTickerRow';
 import { WelcomeStageBackdrop } from './WelcomeStageBackdrop';
 import { useReducedMotion } from './use-reduced-motion';
-import {
-  WELCOME_CTA_HEIGHT,
-  WELCOME_CTA_MAX_WIDTH,
-  WELCOME_HOUSING_PADDING,
-  WELCOME_TAGLINE_WORDS,
-  WELCOME_WORD_HOLD_MS,
-  welcomeStageWidth,
-  welcomeTileSize,
-} from './welcome-stage';
+import { WELCOME_TAGLINE_WORDS, WELCOME_WORD_HOLD_MS, welcomeProfile } from './welcome-stage';
 import type { WelcomeScreenProps } from './WelcomeScreen';
 
 const HERO_LETTERS = 'Better'.split('');
@@ -36,9 +30,15 @@ export function WelcomeStageV2({
 }: WelcomeScreenProps & { words: readonly string[] }) {
   const reducedMotion = useReducedMotion();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
-  const stageWidth = welcomeStageWidth(windowWidth);
-  const tileSize = welcomeTileSize(stageWidth);
-  const housingHeight = tileSize.height + WELCOME_HOUSING_PADDING * 2;
+  const insets = useSafeAreaInsets();
+  const profile = welcomeProfile(windowWidth, windowHeight);
+  const { stageWidth } = profile;
+  const tileSize = profile.tile;
+  const housingHeight = tileSize.height + profile.housingPadding * 2;
+  const heroHeight = profile.headlineLine + profile.heroGap + housingHeight;
+  // iPad: hero a little above optical centre (~42%); iPhone: upper-middle (~36%).
+  const heroCenter = windowHeight * (profile.isTablet ? 0.42 : 0.36);
+  const heroTop = Math.max(insets.top + 12, heroCenter - heroHeight / 2);
   const to = reducedMotion ? 1 : 0;
 
   const [backdropReveal] = useState(() => new Animated.Value(to));
@@ -56,52 +56,54 @@ export function WelcomeStageV2({
       return;
     }
     started.current = true;
+    const ctaDelay = profile.isTablet ? 1050 : 980;
     const rise = (value: Animated.Value, delay: number, duration: number) =>
       Animated.timing(value, { delay, duration, easing: OUT, toValue: 1, useNativeDriver: true });
     const animation = Animated.parallel([
       rise(backdropReveal, 0, 450),
-      ...letters.map((value, index) => rise(value, 120 + index * 35, 340)),
-      rise(housingReveal, 360, 320),
-      rise(wordmarkReveal, 620, 380),
-      ...taglineWords.map((value, index) => rise(value, 780 + index * 65, 260)),
-      rise(ctaReveal, 1050, 420),
-      Animated.timing(sheen, { delay: 1050 + 420 + 300, duration: 650, easing: Easing.inOut(Easing.quad), toValue: 1, useNativeDriver: true }),
+      ...letters.map((value, index) => rise(value, (profile.isTablet ? 120 : 100) + index * (profile.isTablet ? 35 : 32), 340)),
+      rise(housingReveal, profile.isTablet ? 360 : 320, 320),
+      rise(wordmarkReveal, profile.isTablet ? 620 : 580, 380),
+      ...taglineWords.map((value, index) => rise(value, (profile.isTablet ? 780 : 720) + index * (profile.isTablet ? 65 : 60), 260)),
+      rise(ctaReveal, ctaDelay, 420),
+      Animated.timing(sheen, { delay: ctaDelay + 420 + 300, duration: 650, easing: Easing.inOut(Easing.quad), toValue: 1, useNativeDriver: true }),
     ]);
     animation.start();
     return () => animation.stop();
-  }, [backdropReveal, ctaReveal, housingReveal, letters, reducedMotion, sheen, taglineWords, wordmarkReveal]);
+  }, [backdropReveal, ctaReveal, housingReveal, letters, profile.isTablet, reducedMotion, sheen, taglineWords, wordmarkReveal]);
 
   const riseStyle = (value: Animated.Value, distance: number) => ({
     opacity: value,
     transform: [{ translateY: value.interpolate({ inputRange: [0, 1], outputRange: [distance, 0] }) }],
   });
 
-  const ctaWidth = Math.min(WELCOME_CTA_MAX_WIDTH, stageWidth);
+  const ctaWidth = Math.min(profile.ctaMaxWidth, stageWidth);
 
   return (
     <View style={styles.root} testID="welcome-stage-v2">
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: backdropReveal }]}>
         <WelcomeStageBackdrop
           animated={!reducedMotion}
-          glowY={windowHeight * 0.42}
+          glowY={heroTop + heroHeight - housingHeight / 2}
           height={windowHeight}
-          waveY={windowHeight * 0.42 + housingHeight / 2 + 48}
+          waveY={heroTop + heroHeight + 48}
           width={windowWidth}
         />
       </Animated.View>
 
-      <View style={[styles.stage, { width: stageWidth }]} testID="welcome-stage">
-        <View style={styles.heroBlock}>
+      <View style={[styles.stage, { paddingBottom: insets.bottom + (profile.isTablet ? 40 : 16), paddingTop: heroTop, width: stageWidth }]} testID="welcome-stage">
+        <View style={[styles.heroBlock, { gap: profile.heroGap }]}>
           <View accessible accessibilityLabel="Better" accessibilityRole="header" style={styles.headlineRow} testID="welcome-hero">
             {HERO_LETTERS.map((letter, index) => (
               <View key={`${letter}-${index}`} style={styles.letterMask}>
-                <Animated.Text style={[styles.headline, riseStyle(letters[index], 32)]}>{letter}</Animated.Text>
+                <Animated.Text style={[styles.headline, { fontSize: profile.headlineFont, letterSpacing: profile.headlineSpacing, lineHeight: profile.headlineLine }, riseStyle(letters[index], profile.isTablet ? 32 : 24)]}>{letter}</Animated.Text>
               </View>
             ))}
           </View>
           <Animated.View
             style={[
               styles.housing,
+              { borderRadius: profile.housingRadius, padding: profile.housingPadding, shadowOffset: { height: profile.shadowOffsetY, width: 0 }, shadowRadius: profile.shadowRadius },
               { opacity: housingReveal, transform: [{ scale: housingReveal.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) }] },
             ]}
             testID="welcome-housing">
@@ -116,12 +118,12 @@ export function WelcomeStageV2({
         </View>
 
         <View style={styles.footer}>
-          <Animated.Text style={[styles.wordmark, riseStyle(wordmarkReveal, 20)]}>DropMic</Animated.Text>
-          <View accessible accessibilityLabel={supportingLine} style={styles.taglineRow}>
+          <Animated.Text style={[styles.wordmark, { fontSize: profile.wordmarkFont, letterSpacing: profile.wordmarkSpacing }, riseStyle(wordmarkReveal, profile.isTablet ? 20 : 16)]}>DropMic</Animated.Text>
+          <View accessible accessibilityLabel={supportingLine} style={[styles.taglineRow, { marginBottom: profile.taglineBottom }]}>
             {(supportingLine === 'Say It With Your Chest.' ? [...WELCOME_TAGLINE_WORDS] : supportingLine.split(' ')).map((word, index) => (
               <Animated.Text
                 key={`${word}-${index}`}
-                style={[styles.tagline, riseStyle(taglineWords[Math.min(index, taglineWords.length - 1)], 12)]}>
+                style={[styles.tagline, { fontSize: profile.taglineFont }, riseStyle(taglineWords[Math.min(index, taglineWords.length - 1)], 12)]}>
                 {word}
               </Animated.Text>
             ))}
@@ -138,9 +140,9 @@ export function WelcomeStageV2({
                 void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
                 Animated.spring(press, { damping: 28, mass: 0.8, stiffness: 420, toValue: 1, useNativeDriver: true }).start();
               }}
-              style={[styles.cta, { width: ctaWidth }]}
+              style={[styles.cta, { height: profile.ctaHeight, width: ctaWidth }]}
               testID="welcome-start">
-              <Text style={styles.ctaLabel}>Start  →</Text>
+              <Text style={[styles.ctaLabel, { fontSize: profile.ctaLabelSize }]}>Start  →</Text>
               <Animated.View
                 pointerEvents="none"
                 style={[styles.sheen, { transform: [{ translateX: sheen.interpolate({ inputRange: [0, 1], outputRange: [-120, ctaWidth + 120] }) }, { rotate: '18deg' }] }]}
@@ -155,7 +157,7 @@ export function WelcomeStageV2({
 
 const styles = StyleSheet.create({
   root: { alignItems: 'center', backgroundColor: '#0B1524', flex: 1, overflow: 'hidden' },
-  stage: { flex: 1, justifyContent: 'space-between', paddingBottom: 48, paddingTop: '18%' },
+  stage: { flex: 1, justifyContent: 'space-between' },
   heroBlock: { gap: spacing.xl },
   headlineRow: { flexDirection: 'row' },
   letterMask: { overflow: 'hidden' },
@@ -174,7 +176,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     elevation: 12,
-    padding: WELCOME_HOUSING_PADDING,
     shadowColor: '#000',
     shadowOffset: { height: 12, width: 0 },
     shadowOpacity: 0.35,
@@ -189,10 +190,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#F7EED8',
     borderRadius: 999,
-    height: WELCOME_CTA_HEIGHT,
     justifyContent: 'center',
     overflow: 'hidden',
   },
   ctaLabel: { color: '#0B1524', fontFamily: 'Inter', fontSize: 18, fontWeight: '600' },
-  sheen: { backgroundColor: 'rgba(255,255,255,0.45)', height: WELCOME_CTA_HEIGHT * 2, left: 0, position: 'absolute', top: -WELCOME_CTA_HEIGHT / 2, width: 36 },
+  sheen: { backgroundColor: 'rgba(255,255,255,0.45)', height: 160, left: 0, position: 'absolute', top: -50, width: 36 },
 });

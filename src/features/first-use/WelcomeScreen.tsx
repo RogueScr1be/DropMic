@@ -5,7 +5,6 @@ import { colors, minimumTouchTarget, radii, spacing, typography } from '@/ui/the
 import { USE_WELCOME_V2 } from '@/config/feature-flags';
 import { SolariTickerRow } from './SolariTickerRow';
 import { WelcomeStageV2 } from './WelcomeStageV2';
-import { isWelcomeTablet } from './welcome-stage';
 import { useReducedMotion } from './use-reduced-motion';
 
 /**
@@ -66,10 +65,9 @@ export type WelcomeScreenProps = {
   errorMessage?: string | null;
 };
 
-/** iPad gets the dedicated stage (behind `USE_WELCOME_V2`); phones keep the classic layout. */
+/** The Welcome stage (iPad and iPhone profiles) is behind `USE_WELCOME_V2`; flag off restores the classic layout. */
 export function WelcomeScreen(props: WelcomeScreenProps) {
-  const { height, width } = useWindowDimensions();
-  if (USE_WELCOME_V2 && isWelcomeTablet(width, height)) {
+  if (USE_WELCOME_V2) {
     return <WelcomeStageV2 {...props} words={WELCOME_TICKER_WORDS} />;
   }
   return <ClassicWelcomeScreen {...props} />;
