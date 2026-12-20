@@ -6,7 +6,7 @@ import Animated, { Easing, cancelAnimation, useAnimatedStyle, useSharedValue, wi
 
 import { CompletionMark } from '@/features/completion/CompletionMark';
 import { responsiveLayout } from '@/ui/responsive';
-import { spacing } from '@/ui/theme';
+import { colors, spacing } from '@/ui/theme';
 import {
   BURST_DOT_COUNT,
   COLLAPSE_END_MS,
@@ -48,8 +48,8 @@ const BADGE_R = BADGE_SIZE / 2;
  */
 const BADGE_TOP_OFFSET_BELOW_INSETS = spacing.sm + spacing.lg + 48 + spacing.xl;
 
-const RING_COLOR = '#E7D4BB';
-const DOT_COLORS = ['#E05A47', '#E7D4BB', '#482252', '#C9B193'];
+const RING_COLOR = colors.textPrimary;
+const DOT_COLORS: string[] = [colors.onAir, colors.textPrimary, colors.shine, colors.work];
 const DOTS = burstDotSpecs(BURST_DOT_COUNT);
 
 type Phase = 'idle' | 'shown' | 'revealing' | 'done';

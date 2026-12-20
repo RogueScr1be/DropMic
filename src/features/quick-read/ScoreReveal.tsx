@@ -18,14 +18,14 @@ import { colors, spacing, typography } from '@/ui/theme';
 export const SCORE_REVEAL_DURATION_MS = 560;
 
 export const scoreRevealPalette = {
-  panel: colors.ink,
-  track: '#2A2D2B',
-  cream: '#E7D4BB',
-  muted: '#9A9189',
-  clarity: '#E7D4BB',
+  panel: colors.bgSurface,
+  track: colors.bgElevated,
+  cream: colors.textPrimary,
+  muted: colors.textSecondary,
+  clarity: colors.textPrimary,
   structure: '#A98BC0',
   specificity: '#E86F61',
-  concision: '#8FB39A',
+  concision: colors.shine,
 } as const;
 
 export type ScoreDimension = 'clarity' | 'structure' | 'specificity' | 'concision';

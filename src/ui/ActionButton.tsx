@@ -127,23 +127,23 @@ export function ActionButton({
 const styles = StyleSheet.create({
   wrapper: { width: '100%' },
   compactWrapper: { flex: 1 },
-  button: { alignItems: 'center', backgroundColor: colors.ink, borderColor: colors.ink, borderRadius: radii.md, borderWidth: 1, justifyContent: 'center', minHeight: 60, paddingHorizontal: spacing.xl, width: '100%' },
+  button: { alignItems: 'center', backgroundColor: colors.onAir, borderColor: colors.onAir, borderRadius: radii.md, borderWidth: 1, justifyContent: 'center', minHeight: 60, paddingHorizontal: spacing.xl, width: '100%' },
   compact: { flex: 1, minHeight: minimumTouchTarget, width: undefined },
   large: { borderRadius: radii.lg, minHeight: 80, paddingHorizontal: spacing.xxl },
   secondary: { backgroundColor: 'transparent', borderColor: colors.border },
-  emphasizedBorder: { borderColor: colors.inkStrong },
+  emphasizedBorder: { borderColor: colors.borderStrong },
   label: { color: colors.white, textAlign: 'center', ...typography.label },
   // Just under `labelLarge`'s 22px/900 — deliberately not equal, so a
   // secondary action emphasized this way still reads as secondary next to
   // the real primary CTA, only closer to it than the default 14px label.
   labelEmphasized: { fontSize: 19, fontWeight: '800', letterSpacing: 0.2 },
   labelLarge: { fontSize: 22, fontWeight: '900', letterSpacing: 0.4 },
-  secondaryLabel: { color: colors.ink },
+  secondaryLabel: { color: colors.textPrimary },
   secondaryOnDark: { borderColor: 'rgba(255, 255, 255, 0.5)' },
   secondaryLabelOnDark: { color: colors.white },
   // A primary action on the dark Stage Mode backdrop: the app's navy fill would vanish, so it inverts to cream with navy text.
   primaryOnDark: { backgroundColor: colors.stageText, borderColor: colors.stageText },
-  primaryLabelOnDark: { color: colors.ink },
+  primaryLabelOnDark: { color: colors.textInverse },
   pressed: { opacity: 0.72 },
   disabled: { opacity: 0.45 },
 });

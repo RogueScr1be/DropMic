@@ -91,7 +91,7 @@ export function TakeSelector({ model }: { model: TakeSelectorModel }) {
 
 const styles = StyleSheet.create({
   container: { backgroundColor: colors.surfaceMuted, borderRadius: radii.md, gap: spacing.md, padding: spacing.lg },
-  title: { color: colors.ink, ...typography.label },
+  title: { color: colors.textPrimary, ...typography.label },
   segments: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   segment: {
     alignItems: 'center',
@@ -105,11 +105,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  segmentActive: { backgroundColor: colors.ink, borderColor: colors.ink },
-  segmentLabel: { color: colors.ink, fontSize: 15, fontWeight: '800' },
-  segmentLabelActive: { color: colors.surface },
+  segmentActive: { backgroundColor: colors.textPrimary, borderColor: colors.textPrimary },
+  segmentLabel: { color: colors.textPrimary, fontSize: 15, fontWeight: '800' },
+  segmentLabelActive: { color: colors.textInverse },
   segmentMeta: { color: colors.muted, fontSize: 12, marginTop: 2 },
-  segmentMetaActive: { color: colors.surfaceMuted },
+  segmentMetaActive: { color: colors.textInverse },
   play: { alignItems: 'center', backgroundColor: colors.coral, borderRadius: radii.md, justifyContent: 'center', minHeight: minimumTouchTarget, paddingHorizontal: spacing.lg },
   playText: { color: colors.white, fontSize: 15, fontWeight: '900' },
   status: { color: colors.muted, fontSize: 13, lineHeight: 19 },

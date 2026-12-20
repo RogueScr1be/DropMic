@@ -3,6 +3,7 @@ import { StyleSheet } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { flashOpacityAt, FLASH_TOTAL_MS } from './action-button-accents';
+import { colors } from './theme';
 
 /**
  * A soft, infrequent white brightening across the whole button — a quiet
@@ -35,5 +36,5 @@ export function ActionButtonFlashAccent({ radius }: { radius: number }) {
 }
 
 const styles = StyleSheet.create({
-  flash: { backgroundColor: '#FFFFFF' },
+  flash: { backgroundColor: colors.white },
 });

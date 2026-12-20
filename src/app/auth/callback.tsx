@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 
 import { AUTH_CALLBACK_SUCCESS_HREF, parseAuthCallbackUrl } from '@/features/auth/auth-callback';
 import { completeAuthCallback } from '@/features/auth/auth-service';
+import { colors } from '@/ui/theme';
 
 function currentCallbackUrl() {
   if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -64,9 +65,9 @@ export default function AuthCallbackRoute() {
 }
 
 const styles = StyleSheet.create({
-  container: { backgroundColor: '#fffaf2', flex: 1, gap: 16, justifyContent: 'center', padding: 24 },
-  title: { color: '#18332d', fontFamily: 'Georgia', fontSize: 32, fontWeight: '700', lineHeight: 38 },
-  body: { color: '#526c63', fontSize: 16, lineHeight: 24 },
-  button: { alignItems: 'center', backgroundColor: '#e4572e', borderRadius: 12, justifyContent: 'center', minHeight: 54, paddingHorizontal: 16 },
-  buttonText: { color: '#fffaf2', fontSize: 15, fontWeight: '900' },
+  container: { backgroundColor: colors.bgCanvas, flex: 1, gap: 16, justifyContent: 'center', padding: 24 },
+  title: { color: colors.textPrimary, fontFamily: 'Georgia', fontSize: 32, fontWeight: '700', lineHeight: 38 },
+  body: { color: colors.textSecondary, fontSize: 16, lineHeight: 24 },
+  button: { alignItems: 'center', backgroundColor: colors.onAir, borderRadius: 12, justifyContent: 'center', minHeight: 54, paddingHorizontal: 16 },
+  buttonText: { color: colors.textOnCrimson, fontSize: 15, fontWeight: '900' },
 });

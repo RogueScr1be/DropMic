@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 
+import { colors } from '@/ui/theme';
+
 import {
   DRAWER_CONTENT_RISE_DISTANCE,
   DRAWER_EXPAND_DURATION_MS,
@@ -244,20 +246,20 @@ export function MicFlowCard({
 }
 
 const styles = StyleSheet.create({
-  cardShadowWrap: { borderRadius: 16, shadowColor: '#18332d', shadowOffset: { height: 6, width: 0 }, shadowRadius: 14 },
-  card: { backgroundColor: '#fffaf2', borderColor: '#ded1c1', borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
+  cardShadowWrap: { borderRadius: 16, shadowColor: colors.flapSeam, shadowOffset: { height: 6, width: 0 }, shadowRadius: 14 },
+  card: { backgroundColor: colors.bgSurface, borderColor: colors.borderHairline, borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
   summary: { alignItems: 'center', flexDirection: 'row', gap: 12, minHeight: 52, paddingHorizontal: 16, paddingVertical: 10 },
-  kicker: { color: '#e4572e', fontSize: 10, fontWeight: '900', letterSpacing: 1.8 },
-  summaryText: { color: '#18332d', flex: 1, fontSize: 12, fontWeight: '800', textAlign: 'right' },
-  disclosureMark: { color: '#e4572e', fontSize: 22, fontWeight: '700', lineHeight: 24, textAlign: 'center', width: 44 },
+  kicker: { color: colors.flow, fontSize: 10, fontWeight: '900', letterSpacing: 1.8 },
+  summaryText: { color: colors.textPrimary, flex: 1, fontSize: 12, fontWeight: '800', textAlign: 'right' },
+  disclosureMark: { color: colors.flow, fontSize: 22, fontWeight: '700', lineHeight: 24, textAlign: 'center', width: 44 },
   drawerClip: { overflow: 'hidden' },
   measurer: { left: 0, opacity: 0, position: 'absolute', right: 0, top: 0 },
-  expandedDetails: { borderTopColor: '#ded1c1', borderTopWidth: 1, gap: 9, padding: 16 },
-  title: { color: '#18332d', fontFamily: 'Georgia', fontSize: 22, fontWeight: '700', lineHeight: 27 },
-  unavailableTitle: { color: '#526c63', fontFamily: 'Georgia', fontSize: 20, fontWeight: '700', lineHeight: 25 },
-  body: { color: '#526c63', fontSize: 14, lineHeight: 20 },
-  details: { borderTopColor: '#ded1c1', borderTopWidth: 1, flexDirection: 'row', gap: 28, marginTop: 4, paddingTop: 11 },
-  detailLabel: { color: '#799087', fontSize: 10, fontWeight: '900', letterSpacing: 1.4 },
-  detailValue: { color: '#18332d', fontFamily: 'Georgia', fontSize: 18, fontWeight: '700', marginTop: 2 },
+  expandedDetails: { borderTopColor: colors.borderHairline, borderTopWidth: 1, gap: 9, padding: 16 },
+  title: { color: colors.textPrimary, fontFamily: 'Georgia', fontSize: 22, fontWeight: '700', lineHeight: 27 },
+  unavailableTitle: { color: colors.textSecondary, fontFamily: 'Georgia', fontSize: 20, fontWeight: '700', lineHeight: 25 },
+  body: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
+  details: { borderTopColor: colors.borderHairline, borderTopWidth: 1, flexDirection: 'row', gap: 28, marginTop: 4, paddingTop: 11 },
+  detailLabel: { color: colors.textMuted, fontSize: 10, fontWeight: '900', letterSpacing: 1.4 },
+  detailValue: { color: colors.textPrimary, fontFamily: 'Georgia', fontSize: 18, fontWeight: '700', marginTop: 2 },
   pressed: { opacity: 0.72 },
 });

@@ -33,6 +33,6 @@ const styles = StyleSheet.create({
   safe: { backgroundColor: colors.background, flex: 1 },
   page: { flex: 1, gap: spacing.lg, justifyContent: 'center', padding: spacing.xxl },
   kicker: { color: colors.coral, ...typography.eyebrow },
-  title: { color: colors.ink, ...typography.displayMedium },
+  title: { color: colors.textPrimary, ...typography.displayMedium },
   body: { color: colors.muted, ...typography.body },
 });

@@ -120,8 +120,8 @@ export function PostRecordWaveformPlayer({
         style={styles.waveform}
         testID="post-record-scrubber">
         <Canvas onSize={canvasSize} style={StyleSheet.absoluteFill}>
-          <Path color="rgba(17,24,39,0.18)" path={unplayedPath} />
-          <Path color={colors.ink} path={playedPath} />
+          <Path color="rgba(245,239,230,0.18)" path={unplayedPath} />
+          <Path color={colors.onAir} path={playedPath} />
         </Canvas>
       </View>
       <Text maxFontSizeMultiplier={1.3} style={styles.time}>
@@ -134,8 +134,8 @@ export function PostRecordWaveformPlayer({
 const styles = StyleSheet.create({
   card: {
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.78)',
-    borderColor: 'rgba(17,24,39,0.08)',
+    backgroundColor: 'rgba(20,23,31,0.78)',
+    borderColor: colors.borderHairline,
     borderRadius: 16,
     borderWidth: 1,
     flexDirection: 'row',
