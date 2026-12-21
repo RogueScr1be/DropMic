@@ -48,11 +48,11 @@ export const AppHeader = forwardRef<View, {
 
 const styles = StyleSheet.create({
   header: { alignItems: 'center', flexDirection: 'row', minHeight: minimumTouchTarget, position: 'relative' },
-  brand: { color: colors.ink, fontFamily: typography.displayFamily, fontSize: 24, fontWeight: '700', letterSpacing: -0.6 },
-  centerBrand: { color: colors.ink, fontFamily: typography.displayFamily, fontSize: 21, fontWeight: '700', left: minimumTouchTarget + spacing.sm, position: 'absolute', right: minimumTouchTarget + spacing.sm, textAlign: 'center' },
+  brand: { color: colors.textPrimary, fontFamily: typography.displayFamily, fontSize: 24, fontWeight: '700', letterSpacing: -0.6 },
+  centerBrand: { color: colors.textPrimary, fontFamily: typography.displayFamily, fontSize: 21, fontWeight: '700', left: minimumTouchTarget + spacing.sm, position: 'absolute', right: minimumTouchTarget + spacing.sm, textAlign: 'center' },
   back: { alignItems: 'center', flexDirection: 'row', gap: spacing.xs, minHeight: minimumTouchTarget, minWidth: 76, zIndex: 1 },
-  backArrow: { color: colors.ink, fontSize: 32, lineHeight: 34 },
-  backText: { color: colors.ink, ...typography.label },
+  backArrow: { color: colors.textPrimary, fontSize: 32, lineHeight: 34 },
+  backText: { color: colors.textPrimary, ...typography.label },
   futureActionSlot: { marginLeft: 'auto', minHeight: minimumTouchTarget, width: minimumTouchTarget },
   settings: { alignItems: 'center', justifyContent: 'center', marginLeft: 'auto', minHeight: minimumTouchTarget, minWidth: minimumTouchTarget },
   pressed: { opacity: 0.62 },

@@ -34,7 +34,7 @@ export function SettingsIcon() {
 
   return (
     <View style={styles.wrap}>
-      <SymbolView name="person.fill" size={SIZE} tintColor={colors.ink} />
+      <SymbolView name="person.fill" size={SIZE} tintColor={colors.textPrimary} />
       <SymbolView name="gearshape.fill" size={BADGE_SIZE} style={styles.badge} tintColor={colors.muted} />
     </View>
   );
@@ -43,7 +43,7 @@ export function SettingsIcon() {
 const styles = StyleSheet.create({
   badge: { bottom: -2, position: 'absolute', right: -3 },
   fallbackBadge: { backgroundColor: colors.muted, borderRadius: 4, bottom: -1, height: 8, position: 'absolute', right: -2, width: 8 },
-  fallbackBody: { backgroundColor: colors.ink, borderRadius: 7, height: 10, marginTop: 1, width: 18 },
-  fallbackHead: { backgroundColor: colors.ink, borderRadius: 6, height: 12, width: 12 },
+  fallbackBody: { backgroundColor: colors.textPrimary, borderRadius: 7, height: 10, marginTop: 1, width: 18 },
+  fallbackHead: { backgroundColor: colors.textPrimary, borderRadius: 6, height: 12, width: 12 },
   wrap: { alignItems: 'center', height: SIZE, justifyContent: 'flex-end', width: SIZE },
 });

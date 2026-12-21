@@ -18,7 +18,7 @@ export const FLOW_PULSE_FADE_MS = 550;
 export const FLOW_PULSE_ACTIVE_MS = FLOW_PULSE_FLASH_MS + FLOW_PULSE_FADE_MS;
 export const FLOW_PULSE_PAUSE_MS = FLOW_PULSE_CYCLE_MS - FLOW_PULSE_ACTIVE_MS;
 
-export const FLOW_PULSE_RESTING_COLOR = '#18332d';
+export const FLOW_PULSE_RESTING_COLOR: string = colors.textPrimary;
 export const FLOW_PULSE_ACCENT_COLOR: string = colors.flow;
 export const FLOW_PULSE_RESTING_SCALE = 1;
 export const FLOW_PULSE_PEAK_SCALE = 1.05;

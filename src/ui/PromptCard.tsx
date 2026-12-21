@@ -18,6 +18,6 @@ const styles = StyleSheet.create({
   quote: { color: colors.coral, fontFamily: typography.displayFamily, fontSize: 42, height: 27, lineHeight: 42 },
   quoteLarge: { fontSize: 54, height: 34, lineHeight: 54 },
   quoteClose: { alignSelf: 'flex-end' },
-  prompt: { color: colors.inkStrong, fontFamily: typography.displayFamily, ...typography.title },
+  prompt: { color: colors.textPrimary, fontFamily: typography.displayFamily, ...typography.title },
   promptLarge: { fontSize: 30, lineHeight: 38 },
 });

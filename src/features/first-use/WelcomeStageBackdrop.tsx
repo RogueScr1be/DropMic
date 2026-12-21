@@ -3,6 +3,8 @@ import { StyleSheet, View } from 'react-native';
 import { Canvas, LinearGradient, Path, RadialGradient, Rect, Skia, vec } from '@shopify/react-native-skia';
 import { Easing, cancelAnimation, useDerivedValue, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
+import { colors } from '@/ui/theme';
+
 /**
  * Studio lighting for the iPad Welcome: a deep navy vertical gradient, a soft warm
  * spotlight behind the Solari housing, and a faint slow-breathing horizon wave
@@ -56,12 +58,12 @@ export function WelcomeStageBackdrop({
     <View pointerEvents="none" style={StyleSheet.absoluteFill} testID="welcome-stage-backdrop">
       <Canvas style={StyleSheet.absoluteFill}>
         <Rect height={height} width={width} x={0} y={0}>
-          <LinearGradient colors={['#0B1524', '#0F1D32']} end={vec(0, height)} start={vec(0, 0)} />
+          <LinearGradient colors={[colors.bgCanvas, colors.bgSurface]} end={vec(0, height)} start={vec(0, 0)} />
         </Rect>
         <Rect height={height} width={width} x={0} y={0}>
-          <RadialGradient c={vec(width / 2, glowY)} colors={['rgba(231,212,187,0.08)', 'rgba(231,212,187,0)']} r={Math.max(width, 1) * 0.55} />
+          <RadialGradient c={vec(width / 2, glowY)} colors={['rgba(245,239,230,0.08)', 'rgba(245,239,230,0)']} r={Math.max(width, 1) * 0.55} />
         </Rect>
-        <Path color="rgba(231,212,187,0.14)" path={wavePath} strokeWidth={2} style="stroke" />
+        <Path color="rgba(245,239,230,0.14)" path={wavePath} strokeWidth={2} style="stroke" />
       </Canvas>
     </View>
   );

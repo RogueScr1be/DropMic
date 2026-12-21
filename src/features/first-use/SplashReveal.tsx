@@ -39,7 +39,7 @@ export function SplashReveal({ reducedMotion }: SplashRevealProps) {
 const styles = StyleSheet.create({
   container: {
     alignItems: 'center',
-    backgroundColor: colors.inkStrong,
+    backgroundColor: colors.bgCanvas,
     flex: 1,
     justifyContent: 'center',
     padding: spacing.xxxl,
@@ -68,5 +68,5 @@ const styles = StyleSheet.create({
     marginTop: 22,
     width: 12,
   },
-  wordmark: { color: colors.background, fontFamily: typography.displayFamily, fontSize: 68, fontWeight: '700', letterSpacing: -3, lineHeight: 76 },
+  wordmark: { color: colors.textPrimary, fontFamily: typography.displayFamily, fontSize: 68, fontWeight: '700', letterSpacing: -3, lineHeight: 76 },
 });

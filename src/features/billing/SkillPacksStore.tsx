@@ -176,7 +176,7 @@ export function SkillPacksStore({
               <Pressable accessibilityRole="button" onPress={() => onPractice(packContent, { ...packContent.pressureTest, packId: pack.id })} style={styles.pressureTest}>
                 <Text style={styles.pressureTestText}>Start Pressure Test</Text>
               </Pressable>
-            </View> : isOwned ? <View style={styles.loadingContent}><ActivityIndicator color="#18332d" /><Text style={styles.loadingText}>Checking your Pack access…</Text></View> : null}
+            </View> : isOwned ? <View style={styles.loadingContent}><ActivityIndicator color={colors.textPrimary} /><Text style={styles.loadingText}>Checking your Pack access…</Text></View> : null}
             {isOwned ? <Pressable accessibilityRole="button" accessibilityLabel={`Practice ${pack.title}`} disabled={!packContent || busy} onPress={() => {
               const firstPrompt = packContent?.prompts[0];
               if (packContent && firstPrompt) onPractice(packContent, { ...firstPrompt, packId: pack.id });
@@ -197,43 +197,41 @@ export function SkillPacksStore({
 }
 
 const styles = StyleSheet.create({
-  backdrop: { backgroundColor: 'rgba(24, 51, 45, 0.58)', flex: 1, justifyContent: 'flex-end' },
-  sheet: { backgroundColor: '#fffaf2', borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '94%' },
+  backdrop: { backgroundColor: colors.overlay, flex: 1, justifyContent: 'flex-end' },
+  sheet: { backgroundColor: colors.bgSurface, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '94%' },
   content: { gap: 18, padding: 22, paddingBottom: 38 },
   header: { alignItems: 'flex-start', flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
-  title: { color: '#102a43', fontFamily: 'Georgia', fontSize: 32, fontWeight: '700', marginTop: 5 },
-  close: { color: '#526c63', fontWeight: '800', padding: 8 },
-  packCard: { backgroundColor: '#f4ebdd', borderColor: '#d8caba', borderRadius: 18, borderWidth: 1, gap: 13, padding: 17 },
+  title: { color: colors.textPrimary, fontFamily: 'Georgia', fontSize: 32, fontWeight: '700', marginTop: 5 },
+  close: { color: colors.textSecondary, fontWeight: '800', padding: 8 },
+  packCard: { backgroundColor: colors.bgElevated, borderColor: colors.borderHairline, borderRadius: 18, borderWidth: 1, gap: 13, padding: 17 },
   packHeader: { alignItems: 'flex-start', flexDirection: 'row', gap: 10, justifyContent: 'space-between' },
   packTitleGroup: { flex: 1, gap: 4 },
-  packTitle: { color: '#18332d', fontFamily: 'Georgia', fontSize: 23, fontWeight: '700' },
-  packTagline: { color: '#526c63', fontSize: 14, lineHeight: 19 },
-  price: { color: '#18332d', fontSize: 17, fontWeight: '900' },
-  packDescription: { color: '#526c63', fontSize: 14, lineHeight: 20 },
+  packTitle: { color: colors.textPrimary, fontFamily: 'Georgia', fontSize: 23, fontWeight: '700' },
+  packTagline: { color: colors.textSecondary, fontSize: 14, lineHeight: 19 },
+  price: { color: colors.textPrimary, fontSize: 17, fontWeight: '900' },
+  packDescription: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
   categoryWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  category: { backgroundColor: '#fffaf2', borderRadius: 11, color: '#526c63', fontSize: 11, fontWeight: '700', overflow: 'hidden', paddingHorizontal: 9, paddingVertical: 5 },
-  oneTime: { color: '#799087', fontSize: 12, fontWeight: '700' },
-  ownerContent: { borderTopColor: '#d8caba', borderTopWidth: 1, gap: 9, paddingTop: 13 },
-  guidance: { color: '#526c63', fontSize: 13, lineHeight: 19 },
-  term: { color: '#526c63', fontSize: 12, lineHeight: 17 },
-  termName: { color: '#18332d', fontWeight: '900' },
-  rubric: { backgroundColor: '#fffaf2', borderRadius: 12, gap: 6, padding: 11 },
-  sectionLabel: { color: '#e4572e', fontSize: 10, fontWeight: '900', letterSpacing: 1.3 },
-  drill: { backgroundColor: '#fffaf2', borderRadius: 12, gap: 4, padding: 11 },
-  drillTitle: { color: '#18332d', fontSize: 14, fontWeight: '900' },
-  drillText: { color: '#526c63', fontSize: 12, lineHeight: 17 },
-  pressureTest: { alignItems: 'center', borderColor: '#18332d', borderRadius: 12, borderWidth: 1, justifyContent: 'center', minHeight: 44 },
-  pressureTestText: { color: '#18332d', fontSize: 13, fontWeight: '900' },
+  category: { backgroundColor: colors.bgSurface, borderRadius: 11, color: colors.textSecondary, fontSize: 11, fontWeight: '700', overflow: 'hidden', paddingHorizontal: 9, paddingVertical: 5 },
+  oneTime: { color: colors.textMuted, fontSize: 12, fontWeight: '700' },
+  ownerContent: { borderTopColor: colors.borderHairline, borderTopWidth: 1, gap: 9, paddingTop: 13 },
+  guidance: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
+  term: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
+  termName: { color: colors.textPrimary, fontWeight: '900' },
+  rubric: { backgroundColor: colors.bgElevated, borderRadius: 12, gap: 6, padding: 11 },
+  sectionLabel: { color: colors.work, fontSize: 10, fontWeight: '900', letterSpacing: 1.3 },
+  drill: { backgroundColor: colors.bgElevated, borderRadius: 12, gap: 4, padding: 11 },
+  drillTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: '900' },
+  drillText: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
+  pressureTest: { alignItems: 'center', borderColor: colors.borderStrong, borderRadius: 12, borderWidth: 1, justifyContent: 'center', minHeight: 44 },
+  pressureTestText: { color: colors.textPrimary, fontSize: 13, fontWeight: '900' },
   loadingContent: { alignItems: 'center', flexDirection: 'row', gap: 8 },
-  loadingText: { color: '#526c63', fontSize: 13 },
-  // Matches the app's own `colors.ink` — the same primary deep-navy token
-  // as the "Let's Go!" button and the Settings icon. This screen's own
-  // palette otherwise predates the shared theme, but this one color is a
-  // primary CTA and read as off-brand system blue next to the rest of the app.
-  primary: { alignItems: 'center', backgroundColor: colors.ink, borderRadius: 13, justifyContent: 'center', minHeight: 52, paddingHorizontal: 14 },
-  primaryText: { color: '#fffaf2', fontSize: 14, fontWeight: '900', textAlign: 'center' },
+  loadingText: { color: colors.textSecondary, fontSize: 13 },
+  // Primary CTA: the app-wide On-Air Crimson accent, matching every other
+  // primary button and the live-recording indicator.
+  primary: { alignItems: 'center', backgroundColor: colors.onAir, borderRadius: 13, justifyContent: 'center', minHeight: 52, paddingHorizontal: 14 },
+  primaryText: { color: colors.textOnCrimson, fontSize: 14, fontWeight: '900', textAlign: 'center' },
   disabled: { opacity: 0.46 },
-  message: { color: '#b03a22', fontSize: 13, lineHeight: 19 },
-  restore: { alignItems: 'center', borderColor: '#c4b5a2', borderRadius: 12, borderWidth: 1, justifyContent: 'center', minHeight: 48 },
-  restoreText: { color: '#18332d', fontSize: 14, fontWeight: '800' },
+  message: { color: colors.danger, fontSize: 13, lineHeight: 19 },
+  restore: { alignItems: 'center', borderColor: colors.borderHairline, borderRadius: 12, borderWidth: 1, justifyContent: 'center', minHeight: 48 },
+  restoreText: { color: colors.textPrimary, fontSize: 14, fontWeight: '800' },
 });

@@ -114,8 +114,8 @@ export function CompletionMark({ reducedMotion }: { reducedMotion: boolean }) {
 
 const styles = StyleSheet.create({
   wrap: { alignItems: 'center', height: 82, justifyContent: 'center', width: 82 },
-  completionMark: { alignItems: 'center', backgroundColor: colors.ink, borderRadius: radii.pill, height: 82, justifyContent: 'center', width: 82 },
-  completionMarkText: { color: colors.successSoft, fontSize: 48, fontWeight: '300' },
+  completionMark: { alignItems: 'center', backgroundColor: colors.shine, borderRadius: radii.pill, height: 82, justifyContent: 'center', width: 82 },
+  completionMarkText: { color: colors.textInverse, fontSize: 48, fontWeight: '300' },
   // Centered on the badge, sized to its own bounds — each dot is positioned
   // via its own translateX/translateY from that shared center, so the field
   // itself never needs to grow past the badge's own footprint.

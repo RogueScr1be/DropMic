@@ -156,7 +156,7 @@ export function WelcomeStageV2({
 }
 
 const styles = StyleSheet.create({
-  root: { alignItems: 'center', backgroundColor: '#0B1524', flex: 1, overflow: 'hidden' },
+  root: { alignItems: 'center', backgroundColor: colors.bgCanvas, flex: 1, overflow: 'hidden' },
   stage: { flex: 1, justifyContent: 'space-between' },
   heroBlock: { gap: spacing.xl },
   headlineRow: { flexDirection: 'row' },
@@ -171,8 +171,8 @@ const styles = StyleSheet.create({
   },
   housing: {
     alignSelf: 'stretch',
-    backgroundColor: '#09111E',
-    borderColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.bgSurface,
+    borderColor: colors.borderHairline,
     borderRadius: 16,
     borderWidth: 1,
     elevation: 12,
@@ -188,11 +188,11 @@ const styles = StyleSheet.create({
   errorText: { color: colors.coral, fontFamily: 'Inter', fontSize: typography.body.fontSize, textAlign: 'center' },
   cta: {
     alignItems: 'center',
-    backgroundColor: '#F7EED8',
+    backgroundColor: colors.onAir,
     borderRadius: 999,
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  ctaLabel: { color: '#0B1524', fontFamily: 'Inter', fontSize: 18, fontWeight: '600' },
+  ctaLabel: { color: colors.textOnCrimson, fontFamily: 'Inter', fontSize: 18, fontWeight: '600' },
   sheen: { backgroundColor: 'rgba(255,255,255,0.45)', height: 160, left: 0, position: 'absolute', top: -50, width: 36 },
 });

@@ -2293,7 +2293,7 @@ function DropMicMainScreen() {
       {solariTransitionOverlay}
       <CompletionBloomTransition
         active={recordingState === 'completing' || recordingState === 'completed'}
-        color={colors.ink}
+        color={colors.textPrimary}
         isReady={recordingState === 'completed'}
         reducedMotion={reducedMotion}
       />
@@ -2611,7 +2611,7 @@ function RecordingView({
       <RecordingIndicator meteringDb={meteringDb} phase={indicatorPhase} reducedMotion={reducedMotion} />
       <Text style={styles.eyebrow}>{isPaused ? 'PAUSED' : 'RECORDING'}</Text>
       <StudioDigitTimer
-        color={colors.inkStrong}
+        color={colors.textPrimary}
         fontSize={78}
         fontWeight="700"
         reducedMotion={reducedMotion}
@@ -2903,25 +2903,25 @@ const styles = StyleSheet.create({
   onAirText: { color: colors.stageText, ...typography.eyebrow },
   boardHousing: { backgroundColor: colors.boardChassis, borderRadius: 14, overflow: 'hidden' },
   boardBezelBar: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: spacing.md, paddingTop: spacing.sm },
-  boardBezelLabel: { color: '#94A3B8', flexShrink: 1, ...typography.eyebrow },
-  newDropPill: { alignItems: 'center', backgroundColor: '#1E273B', borderColor: 'rgba(255,255,255,0.12)', borderRadius: radii.pill, borderWidth: 1, justifyContent: 'center', minHeight: 36, paddingHorizontal: spacing.md },
+  boardBezelLabel: { color: colors.textSecondary, flexShrink: 1, ...typography.eyebrow },
+  newDropPill: { alignItems: 'center', backgroundColor: colors.bgElevated, borderColor: colors.borderStrong, borderRadius: radii.pill, borderWidth: 1, justifyContent: 'center', minHeight: 36, paddingHorizontal: spacing.md },
   newDropPillPressed: { opacity: 0.7 },
-  newDropPillText: { color: '#E2E8F0', fontSize: 12, fontWeight: '700' },
+  newDropPillText: { color: colors.textPrimary, fontSize: 12, fontWeight: '700' },
   packsCard: { alignItems: 'center', backgroundColor: colors.surface, borderColor: colors.border, borderRadius: 16, borderWidth: 1, flexDirection: 'row', gap: spacing.md, minHeight: 64, paddingHorizontal: spacing.lg, ...shadows.card },
   packsCardPressed: { opacity: 0.8 },
   packsAccent: { backgroundColor: colors.flow, borderRadius: 3, height: 32, width: 5 },
   packsCopy: { flex: 1 },
-  packsTitle: { color: colors.ink, fontFamily: typography.displayFamily, fontSize: 18, fontWeight: '700' },
+  packsTitle: { color: colors.textPrimary, fontFamily: typography.displayFamily, fontSize: 18, fontWeight: '700' },
   packsSubtitle: { color: colors.muted, fontSize: 13, marginTop: 2 },
   packsChevron: { color: colors.muted, fontSize: 28 },
-  heroTitle: { color: colors.inkStrong, fontFamily: typography.displayFamily, letterSpacing: -1, ...typography.displayLarge },
+  heroTitle: { color: colors.textPrimary, fontFamily: typography.displayFamily, letterSpacing: -1, ...typography.displayLarge },
   packPracticeLabel: { color: colors.coral, fontSize: 13, fontWeight: '900', letterSpacing: 0.7, textTransform: 'uppercase' },
-  sectionTitle: { color: colors.inkStrong, fontFamily: typography.displayFamily, ...typography.displayMedium },
+  sectionTitle: { color: colors.textPrimary, fontFamily: typography.displayFamily, ...typography.displayMedium },
   lockedTakeNote: { color: colors.coral, ...typography.eyebrow },
   practiceCueCard: { backgroundColor: colors.surfaceMuted, borderRadius: radii.md, padding: spacing.md },
-  practiceCueText: { color: colors.ink, fontSize: 15, lineHeight: 21 },
-  inlineNotice: { backgroundColor: colors.dangerSoft, borderRadius: radii.md, gap: spacing.md, padding: spacing.lg },
-  inlineNoticeText: { color: colors.danger, fontSize: 14, lineHeight: 21 },
+  practiceCueText: { color: colors.textPrimary, fontSize: 15, lineHeight: 21 },
+  inlineNotice: { backgroundColor: colors.bgElevated, borderColor: colors.danger, borderLeftWidth: 3, borderRadius: radii.md, gap: spacing.md, padding: spacing.lg },
+  inlineNoticeText: { color: colors.textPrimary, fontSize: 14, lineHeight: 21 },
   retainedFileStack: { paddingTop: spacing.sm, position: 'relative' },
   retainedFileBack: { backgroundColor: colors.surfaceMuted, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, height: 74, left: spacing.md, position: 'absolute', right: spacing.md, top: 0, transform: [{ rotate: '-1.5deg' }] },
   retainedFileFront: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.md, borderWidth: 1, gap: spacing.md, padding: spacing.lg },
@@ -2929,20 +2929,20 @@ const styles = StyleSheet.create({
   centerPrompt: { color: colors.muted, fontFamily: typography.displayFamily, fontSize: 21, lineHeight: 29, maxWidth: 560, textAlign: 'center' },
   completionHeaderRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   completionCloseButton: { alignItems: 'center', borderRadius: radii.pill, justifyContent: 'center', minHeight: 48, minWidth: 48 },
-  completionCloseText: { color: colors.ink, fontSize: 34, fontWeight: '300', lineHeight: 38 },
+  completionCloseText: { color: colors.textPrimary, fontSize: 34, fontWeight: '300', lineHeight: 38 },
   completionBody: { color: colors.muted, ...typography.body },
   completionMeta: { color: colors.muted, fontSize: 13 },
   actionStack: { gap: spacing.md },
-  deleteConfirmation: { backgroundColor: colors.dangerSoft, borderRadius: radii.md, gap: spacing.md, padding: spacing.lg },
-  deleteConfirmationTitle: { color: colors.inkStrong, ...typography.title },
+  deleteConfirmation: { backgroundColor: colors.bgElevated, borderColor: colors.danger, borderLeftWidth: 3, borderRadius: radii.md, gap: spacing.md, padding: spacing.lg },
+  deleteConfirmationTitle: { color: colors.textPrimary, ...typography.title },
   pausedControlColumn: { alignItems: 'stretch', maxWidth: 360, minWidth: 260, width: '100%' },
   secondaryRow: { flexDirection: 'row', gap: spacing.md },
   errorText: { color: colors.danger, fontSize: 15, lineHeight: 23, textAlign: 'center' },
   recordingMetadata: { height: 0, opacity: 0, width: 0 },
   recoveryBanner: { backgroundColor: colors.surfaceMuted, borderRadius: radii.md, gap: spacing.md, padding: spacing.lg },
-  recoveryBannerText: { color: colors.ink, fontSize: 14, lineHeight: 20 },
+  recoveryBannerText: { color: colors.textPrimary, fontSize: 14, lineHeight: 20 },
   savePromptBackdrop: { backgroundColor: 'rgba(8, 31, 51, 0.58)', flex: 1, justifyContent: 'flex-end' },
   savePromptSheet: { backgroundColor: colors.surface, borderTopLeftRadius: 24, borderTopRightRadius: 24, gap: spacing.lg, padding: spacing.xxl, paddingBottom: spacing.jumbo },
-  savePromptTitle: { color: colors.inkStrong, fontFamily: typography.displayFamily, ...typography.displayMedium },
+  savePromptTitle: { color: colors.textPrimary, fontFamily: typography.displayFamily, ...typography.displayMedium },
   savePromptBody: { color: colors.muted, fontSize: 17, lineHeight: 25 },
 });

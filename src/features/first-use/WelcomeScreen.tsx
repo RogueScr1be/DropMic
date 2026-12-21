@@ -244,7 +244,9 @@ const styles = StyleSheet.create({
   },
   startButton: {
     alignItems: 'center',
-    backgroundColor: colors.boardCell,
+    // On-Air Crimson: this app's one primary-action color, reserved for
+    // exactly this kind of CTA.
+    backgroundColor: colors.onAir,
     borderRadius: radii.pill,
     // 56pt — above the 48pt minimumTouchTarget and the platform 44x44 minimum — and full
     // width, so Start is the single largest, hardest-to-miss touch target on the screen.
@@ -253,7 +255,7 @@ const styles = StyleSheet.create({
     minHeight: minimumTouchTarget,
   },
   startButtonLabel: {
-    color: colors.board,
+    color: colors.textOnCrimson,
     fontFamily: 'Inter',
     fontSize: 17,
     fontWeight: '700',

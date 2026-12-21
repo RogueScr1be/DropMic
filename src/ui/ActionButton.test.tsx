@@ -19,6 +19,7 @@ jest.mock('react-native-reanimated', () => {
 });
 
 import { ActionButton } from './ActionButton';
+import { colors } from './theme';
 
 let renderedTrees: ReactTestRenderer[] = [];
 
@@ -140,11 +141,11 @@ describe('ActionButton: large', () => {
     expect(labelStyle.fontSize).toBeGreaterThan(14);
   });
 
-  it('inverts a primary button to cream with navy text on a dark surface', () => {
+  it('inverts a primary button to cream with dark text on a dark surface', () => {
     const tree = renderButton({ onDarkSurface: true });
     const button = tree.root.findByProps({ accessibilityRole: 'button' });
     const label = tree.root.findAllByType(Text)[0];
-    expect(StyleSheet.flatten(button.props.style({ pressed: false })).backgroundColor).toBe('#F8F5EE');
-    expect(StyleSheet.flatten(label.props.style).color).toBe('#102A43');
+    expect(StyleSheet.flatten(button.props.style({ pressed: false })).backgroundColor).toBe(colors.stageText);
+    expect(StyleSheet.flatten(label.props.style).color).toBe(colors.textInverse);
   });
 });

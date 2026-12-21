@@ -459,7 +459,7 @@ function SolariTileGroup({ col, onLastTileOpened, row, screenHeight, screenWidth
             scaled width/height still draws at the image's intrinsic (physical)
             pixel size, which is what produced the ~3x zoom jump. */}
         <SkiaImage fit="fill" height={screenHeight} image={snapshot} width={screenWidth} x={0} y={0} />
-        <Rect color={colors.inkStrong} height={tileHeight} opacity={shadeOpacity} width={tileWidth} x={x} y={y} />
+        <Rect color={colors.flapSeam} height={tileHeight} opacity={shadeOpacity} width={tileWidth} x={x} y={y} />
         <Rect
           color={colors.board}
           height={tileHeight}
@@ -497,7 +497,7 @@ const styles = StyleSheet.create({
   // the tile grid — the swap always happens behind something solid, never
   // with the real screen still visible underneath.
   fallbackCover: {
-    backgroundColor: colors.inkStrong,
+    backgroundColor: colors.bgCanvas,
     bottom: 0,
     left: 0,
     position: 'absolute',

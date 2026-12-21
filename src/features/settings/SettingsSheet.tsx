@@ -183,7 +183,7 @@ export function SettingsSheet({
         <Animated.View style={[styles.panel, panelStyle]}>
           {isLiquidGlassAvailable() ? (
             <>
-              <GlassView glassEffectStyle="regular" style={StyleSheet.absoluteFill} tintColor={colors.inkStrong} />
+              <GlassView glassEffectStyle="regular" style={StyleSheet.absoluteFill} tintColor={colors.bgSurface} />
               {/* The native glass's own tint alone reads closer to a light,
                   barely-tinted clear pane than the reference video's dark,
                   saturated "thick glass" look — this scrim guarantees that
@@ -284,12 +284,12 @@ const styles = StyleSheet.create({
   header: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   kicker: { color: colors.coral, ...typography.eyebrow },
   close: { justifyContent: 'center', minHeight: 44, paddingHorizontal: spacing.xs },
-  closeText: { color: colors.white, ...typography.label },
-  title: { color: colors.white, fontFamily: typography.displayFamily, ...typography.displayMedium },
+  closeText: { color: colors.textPrimary, ...typography.label },
+  title: { color: colors.textPrimary, fontFamily: typography.displayFamily, ...typography.displayMedium },
   card: { backgroundColor: 'rgba(255, 255, 255, 0.1)', borderColor: 'rgba(255, 255, 255, 0.22)', borderRadius: radii.md, borderWidth: StyleSheet.hairlineWidth, gap: spacing.md, padding: spacing.lg },
-  cardTitle: { color: colors.white, ...typography.title },
+  cardTitle: { color: colors.textPrimary, ...typography.title },
   body: { color: 'rgba(255, 255, 255, 0.78)', ...typography.body },
   dangerBox: { gap: spacing.md },
   dangerText: { color: colors.dangerSoft, fontSize: 14, lineHeight: 21 },
-  error: { backgroundColor: colors.dangerSoft, borderRadius: radii.md, color: colors.danger, fontSize: 14, lineHeight: 21, padding: spacing.md },
+  error: { backgroundColor: colors.bgElevated, borderColor: colors.danger, borderLeftWidth: 3, borderRadius: radii.md, color: colors.danger, fontSize: 14, lineHeight: 21, padding: spacing.md },
 });

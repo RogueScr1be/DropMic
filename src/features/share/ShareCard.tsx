@@ -22,13 +22,13 @@ export function ShareCard({
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.ink, borderRadius: radii.lg, gap: spacing.lg, overflow: 'hidden', padding: spacing.xl },
+  card: { backgroundColor: colors.bgSurface, borderRadius: radii.lg, gap: spacing.lg, overflow: 'hidden', padding: spacing.xl },
   brandRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-  brand: { color: colors.white, fontFamily: typography.displayFamily, fontSize: 23, fontWeight: '700' },
-  prompt: { color: colors.white, fontFamily: typography.displayFamily, fontSize: 25, fontWeight: '700', lineHeight: 32 },
+  brand: { color: colors.textPrimary, fontFamily: typography.displayFamily, fontSize: 23, fontWeight: '700' },
+  prompt: { color: colors.textPrimary, fontFamily: typography.displayFamily, fontSize: 25, fontWeight: '700', lineHeight: 32 },
   resultRow: { borderColor: colors.boardRail, borderTopWidth: 1, flexDirection: 'row', gap: spacing.xxl, paddingTop: spacing.lg },
   label: { color: colors.coralSoft, ...typography.eyebrow },
-  value: { color: colors.white, fontSize: 15, fontWeight: '800', marginTop: spacing.xs },
-  score: { color: colors.white, fontFamily: typography.displayFamily, fontSize: 23, fontWeight: '700', marginTop: spacing.xs },
+  value: { color: colors.textPrimary, fontSize: 15, fontWeight: '800', marginTop: spacing.xs },
+  score: { color: colors.textPrimary, fontFamily: typography.displayFamily, fontSize: 23, fontWeight: '700', marginTop: spacing.xs },
   url: { color: colors.coralSoft, fontSize: 11 },
 });

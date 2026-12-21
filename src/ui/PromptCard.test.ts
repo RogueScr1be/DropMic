@@ -77,7 +77,7 @@ describe('PromptCard', () => {
       lineHeight: openingStyle.lineHeight,
     });
     expect(promptStyle).toMatchObject({
-      color: colors.inkStrong,
+      color: colors.textPrimary,
       fontFamily: typography.displayFamily,
     });
   });

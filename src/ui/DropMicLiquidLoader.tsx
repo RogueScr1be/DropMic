@@ -57,25 +57,26 @@ export const GENERIC_WAITING_LABEL = 'Analyzing Your Drop';
 
 /**
  * Pulled from DropMic's own theme tokens (`@/ui/theme`) rather than
- * hardcoded hex values, so the loader always matches the app's real navy/blue
- * identity instead of carrying its own separate purple/coral palette.
+ * hardcoded hex values, so the loader always matches the On-Air Authority
+ * identity — a pulsing On-Air Crimson liquid fill on the canvas backdrop,
+ * never a separate purple/blue palette of its own.
  */
 const PALETTE = {
-  backdrop: colors.inkStrong,
-  dropBottom: colors.ink,
-  dropMid: colors.brightBlue,
+  backdrop: colors.bgCanvas,
+  dropBottom: colors.onAirPressed,
+  dropMid: colors.onAir,
   dropTop: colors.white,
-  liquidCrest: colors.brightBlue,
-  liquidMid: colors.ink,
-  liquidBase: colors.inkStrong,
+  liquidCrest: colors.onAir,
+  liquidMid: colors.onAirPressed,
+  liquidBase: colors.onAirPressed,
   // The second, further-back wave layer — a flat, lighter tint (not the
   // front wave's full gradient) so it reads as sitting behind glass rather
   // than competing with the real surface for attention.
-  backWave: colors.brightBlue,
+  backWave: colors.onAir,
   // A crisp, bright stroke traced along just the front wave's own crest —
   // distinct from `liquidCrest` (which tints the fill near the surface).
   crestHighlight: colors.white,
-  statusText: colors.white,
+  statusText: colors.textPrimary,
 } as const;
 
 const DROPS = teardropSpecs();
