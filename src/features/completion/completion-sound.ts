@@ -2,7 +2,7 @@ import { useAudioPlayer } from 'expo-audio';
 import { useCallback, useEffect, useMemo } from 'react';
 import { configureAutomaticAudioMode } from '@/features/audio/audio-mode';
 
-export const COMPLETION_BELL_SOURCE = require('../../../assets/audio/completion bell.mp3');
+export const COMPLETION_BELL_SOURCE = require('../../../assets/audio/completion-bell.mp3');
 
 export type CompletionBellPlayer = {
   pause: () => void;
